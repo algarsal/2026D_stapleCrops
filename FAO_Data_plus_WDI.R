@@ -2,7 +2,7 @@
 library(dplyr)
 #A#
 #0# Selected countires
-countires <- c("Armenia", "Azerbaijan", "Bangladesh", "India", "Indonesia", "Iraq", "Japan", "Kazakhstan", "Lebanon", "Malaysia", "Nepal", "Pakistan", "Quatar", "Saudi Arabia", "Sri Lanka", "Tajikistan", "Thailand")
+countires <- c("Armenia", "Azerbaijan", "Bangladesh", "India", "Indonesia", "Iraq", "Japan", "Kazakhstan", "Lebanon", "Malaysia", "Nepal", "Pakistan", "Qatar", "Saudi Arabia", "Sri Lanka", "Tajikistan", "Thailand")
 years <- 1990:2020
 #year_start <- 1990
 #year_stop <- 2020
@@ -262,7 +262,13 @@ print (D.4_Secondary_education_LV_crop_correlation, n = Inf)
 
 
 #put all in files:
-write.table(D.1_gdp_crop_correlation, file = "CSV_Files_FAO/D.1_gdp_crop_correlation.csv")
-write.table(D.2_population_crop_correlation, file = "CSV_Files_FAO/D.2_population_crop_correlation.csv")
-write.table(D.3_Life_expectancy_crop_correlation, file = "CSV_Files_FAO/D.3_Life_expectancy_crop_correlation.csv")
-write.table(D.4_Secondary_education_LV_crop_correlation, file = "CSV_Files_FAO/D.4_Secondary_education_LV_crop_correlation.csv")
+#write.table(D.1_gdp_crop_correlation, file = "CSV_Files_FAO/D.1_gdp_crop_correlation.csv")
+#write.table(D.2_population_crop_correlation, file = "CSV_Files_FAO/D.2_population_crop_correlation.csv")
+#write.table(D.3_Life_expectancy_crop_correlation, file = "CSV_Files_FAO/D.3_Life_expectancy_crop_correlation.csv")
+#write.table(D.4_Secondary_education_LV_crop_correlation, file = "CSV_Files_FAO/D.4_Secondary_education_LV_crop_correlation.csv")
+
+
+E.0.1_yield_by_crop <- all_crops
+
+
+
