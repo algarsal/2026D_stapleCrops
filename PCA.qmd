@@ -1,0 +1,254 @@
+---
+title: Statistical analysis examples
+subtitle: Anova, regression, principal components
+author:
+- name: Alfonso Garmendia
+  affiliation: Universitat Politècnica de València.
+title-block-banner: true
+date: last-modified
+date-format: iso
+lang: en-US
+bibliography: biblio/biblio.bib
+cls: biblio/peerj.cls
+language:
+  title-block-published: "Last modified"
+echo: true
+code-fold: true
+toc: true
+toc-location: body
+toc-depth: 6
+toc-title: Table of contents
+format:
+  html:
+    embed-resources: true
+    self-contained-math: true
+knitr:
+  opts_chunk:
+    fig.path: results/figures/06Stat_
+    message: false
+    warning: false
+    results: markup
+    dev: png
+    dev.args:
+      type: cairo
+    dpi: 100
+
+---
+
+```{r setup, include=FALSE}
+#### libraries -------------------------
+library(dplyr)        # group_by tables
+library(tidyr)        # pivot_longer
+library(knitr)        # tables
+library(ggplot2)      # figures
+library(multcomp)     # posthoc letters
+library(multcompView) # posthoc letters
+library(GGally)       # Correlations
+library(ggrepel)    # avoid overlapping
+library(factoextra)   # plot PCA
+library(patchwork)    # combine plots
+
+```
+# Data
+```{r}
+dir()
+load("Data/Maincombineddata.Rdata")
+```
+```{r}
+yield <- pivot_wider(joindf, names_from = Item, values_from = hg.ha_yield, values_fn = mean)
+yield <- pivot_wider(joindf[2:5], names_from = Item, values_from = hg.ha_yield, values_fn = mean)
+yield[is.na(yield)] <- 0
+yield_1992 <- subset(yield, Year == 1992)
+```
+
+
+## Principal components
+```{r}
+# 1. Keep only the crop columns (numeric) and name the rows by country
+pca_data <- as.data.frame(yield_1992)
+rownames(pca_data) <- pca_data$Country
+pca_data <- pca_data[, c("Maize", "Potatoes", "Wheat")]
+
+# 2. PCA (scale = TRUE because crops have different yield ranges)
+pca_res <- prcomp(pca_data, scale. = TRUE)
+
+# 3. Results
+summary(pca_res)
+
+# 4. Plot
+biplot(pca_res)
+
+# 1. Data
+pca_data <- as.data.frame(yield_1992)
+rownames(pca_data) <- pca_data$Country
+pca_data <- pca_data[, c("Maize", "Potatoes", "Wheat")]
+
+# 2. Log transform to reduce the outlier effect, then PCA
+pca_log <- log1p(pca_data)
+pca_res <- prcomp(pca_log, scale. = TRUE)
+summary(pca_res)
+
+# 3. Separate plots
+p1 <- fviz_eig(pca_res, addlabels = TRUE)                  # variance per component
+
+p2 <- fviz_pca_ind(pca_res, repel = TRUE,                  # countries only
+                   col.ind = "cos2",
+                   gradient.cols = c("grey70", "steelblue", "darkred"))
+
+p3 <- fviz_pca_var(pca_res, repel = TRUE,                  # crops only
+                   col.var = "contrib",
+                   gradient.cols = c("grey60", "darkred"))
+
+p4 <- fviz_pca_biplot(pca_res, repel = TRUE,               # both together
+                      col.var = "darkred", col.ind = "grey30")
+
+(p1 | p3) / (p2 | p4)
+
+
+
+```
+
+
+```{r}
+
+# Prepare the data
+iris_data <- iris[, 1:4]  # Only numeric variables
+iris_labels <- iris$Species
+
+# Perform PCA
+pca <- prcomp(iris_data, center = TRUE, scale. = TRUE)
+```
+To resume the differences between the three *Iris* species, we used a Principal Components Analysis (PCA) to reduce the number of variables. 
+
+PCA is very useful to reduce the number of variables when there is correlation between the variables. 
+
+The first principal component (horizontal axis) explains 
+`r round(summary(pca)$importance[2, 1] * 100, 2)` % of the total variance (see @fig-eigen). 
+This first axis copes with most of the information from petal length and width and sepal length (see @fig-var and @fig-biplot). 
+
+With these variables *Iris setosa* can be clearly separated from the other two species while *Iris versicolor* and *Iris virginica* overlap, which means that there are individuals that could be from one species or the other (see @fig-biplot). 
+
+```{r fig-eigen}
+#| fig-cap: Explained variance by Principal Components. 
+
+# Scree plot: variance explained
+fviz_eig(pca, addlabels = TRUE, barfill = "steelblue", barcolor = "black")
+
+
+```
+
+```{r fig-var}
+#| fig-cap: Variable contributions to Principal Components. 
+
+fviz_pca_var(pca,
+  col.var = "contrib", 
+  gradient.cols = c(
+    "#00AFBB", "#E7B800", "#FC4E07"),
+  repel = TRUE)
+
+```
+
+```{r fig-biplot}
+#| fig-cap: PCA Biplot of Iris Dataset. Samples colored by species. With variable loadings (arrows). For the first principal component (PC1) a density plot helps to see the species separation. 
+#| fig-heigth: 12
+
+### Points data as df -----------
+pca_df <- as.data.frame(pca$x)
+pca_df$Species <- iris$Species
+
+species_shapes <- c(setosa = 16, versicolor = 17, virginica = 15)
+species_colors <- c(setosa = "#00AFBB", versicolor = "#E7B800", virginica = "#FC4E07")
+
+### Variables data -----
+loadings <- as.data.frame(
+  pca$rotation[, 1:2])
+loadings$varnames <- rownames(loadings)
+
+arrow_scale <- 3
+loadings <- loadings %>%
+  mutate(PC1 = PC1 * arrow_scale,
+         PC2 = PC2 * arrow_scale)
+
+### plot PCA -----
+p_pca <- ggplot() +
+  # Points layer with species aesthetics
+  geom_point(data = pca_df, 
+    aes(x = PC1, y = PC2, 
+      color = Species, 
+      shape = Species, 
+      fill = Species), 
+    size = 3, alpha = 0.8) +
+  
+  # Ellipses layer
+  stat_ellipse(data = pca_df, 
+    aes(x = PC1, y = PC2, 
+      group = Species, fill = Species), 
+    geom = "polygon", 
+    alpha = 0.2, color = NA) +
+
+  # Arrows layer 
+  geom_segment(data = loadings,
+    aes(x = 0, y = 0, 
+      xend = PC1, yend = PC2),
+    arrow = arrow(
+      length = unit(0.3, "cm")),
+    color = "darkgrey", linewidth = 1) +
+
+  # Labels for variables
+  geom_text_repel(data = loadings,
+    aes(x = PC1, y = PC2, 
+      label = varnames),
+    color = "black",
+    size = 5,
+    segment.color = "grey50",
+    segment.size = 0.5,
+    box.padding = 0.3) +
+
+  # Manual scales
+  scale_shape_manual(
+    values = species_shapes) +
+  scale_color_manual(
+    values = species_colors) +
+  scale_fill_manual(
+    values = species_colors) +
+
+  # Labels and theme
+  labs(
+    x = "",
+    y = paste0("PC2 (",
+      round(summary(pca)$importance[2, 2] *
+          100, 1), 
+      "% variance)")) +
+  theme_minimal() +
+  theme(
+    plot.title = element_text(
+      size = 16, face = "bold"),
+    legend.title = element_text(
+      face = "bold"),
+    legend.position = "top")
+
+### Density plot PC1 ----
+p_density <- ggplot(pca_df, 
+  aes(x = PC1, color = Species,
+    fill = Species)) +
+  geom_density(alpha = 0.5) +
+  scale_fill_manual(
+    values = species_colors) +
+  scale_color_manual(
+    values = species_colors) +
+  theme_minimal() +
+  theme(legend.position = "none",
+        axis.title.y = element_blank(),
+        axis.text.y = element_blank(),
+        axis.ticks.y = element_blank(),
+        plot.margin = margin(t = -10)) +
+  labs(
+    x = paste0("PC1 (", round(summary(pca)$importance[2, 1] * 100, 1), "% variance)"),
+    y = NULL)
+
+### Combined plot -----
+p_combined <- p_pca / p_density + plot_layout(heights = c(9, 3))
+
+p_combined
+```
+
