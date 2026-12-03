@@ -13,3 +13,4 @@ fao2 <- fao[,1:6]
 joindf <- left_join(kaggle, fao2, by = c("Country", "Year"))
 
 save(joindf, file = "Data/combineddata.Rdata")
+write.csv(joindf, file = "Data/combineddata.csv", row.names = FALSE)
