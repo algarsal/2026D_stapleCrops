@@ -1,6 +1,7 @@
 # 2026D_stapleCrops
 
 title: "Predicting Staple Crop Yields in Asia under Climate Variability: Reproducing and Extending a Regression and Machine Learning Analysis in R"
+Github respiratory link: https://github.com/algarsal/2026D_stapleCrops/tree/main
 
 Group members: 
 
