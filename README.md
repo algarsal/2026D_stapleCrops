@@ -1,5 +1,6 @@
 # 2026D_stapleCrops
-Group: 
+title: "Predicting Staple Crop Yields in Asia under Climate Variability: Reproducing and Extending a Regression and Machine Learning Analysis in R"
+Group members: 
 
 | Name                 | GitHub username                                 |
 |----------------------|-------------------------------------------------|
@@ -9,8 +10,19 @@ Group:
 | Anton Karl Philip    | [\@Jesus-Mari](https://github.com/Jesus-Mari)   |
 | Mari Tchagiashvili    | [\@Maritchagi](https://github.com/Maritchagi)  |
 
+# Introduction. Why your project is interesting? and What is known already about it?  
+Our project aims on predicting staple crop yields in Asian countries considering climate variability, since Asia's crop production is notably high and climate change in general is a problematic topic for many reasons. Especially we chose to focus on Asian countries to see how developing countries are affected by given subject and consider the time factor as one of the variables as well. 
+Until this point it's known that machine learning and coupled climate-crop models can capture complex, non-linear yield swings driven mainly by temperature and rainfall shifts, though forecast skill varies by season, region, and lead time.
+Citations include:
+1) D. Hortizuela, Richard, and Thelma D. Palaoag. 2025. “Predicting Staple Crop Yields Under Climate Variability Using Multiple Regression Techniques.” Indonesian Journal of Electrical Engineering and Computer Science 40 (3): 1531. https://doi.org/10.11591/ijeecs.v40.i3.pp1531-1538;
+2) PATEL, RISHI. n.d. “Crop Yield Prediction Dataset.” Www.Kaggle.Com. Accessed December 6, 2026. https://www.kaggle.com/datasets/patelris/crop-yield-prediction-dataset;
+3) "FAO catalog." n.d. “Crop Production, Yield, Harvested Area and Processed (Crops - Crop Production, Yield and Harvested Area) - FAOSTAT - Crop Production, Yield, Harvested Area and Processed.” Fao.Org. Accessed December 6, 2026. https://data.apps.fao.org/catalog/dataset/crop-production-yield-harvested-area-and-processed-global-national-annual-faostat/resource/baad642c-1067-4a94-85ff-9a664fffba58;
+4) Garmendia, Alfonso. 2025. “R for Life Sciences. Chapter 5: Hypothesis Testing.” Personales.Upv.Es. July 23, 2025. https://personales.upv.es/algarsal/R-tutorials/05_Tutorial-5_R-hypotheses-testing.html.
+# Objectives and hypotheses.
 
 
+
+# Results. Figures and tables with captions and description of what do they mean. Never include citations in this part. This is only your work.
 ## Methods
 
 ### 1. Data Sources
