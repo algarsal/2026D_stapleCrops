@@ -1,0 +1,168 @@
+---
+title: "Multiple Linear Regression model"
+subtitle: Data acquisition, analyses, and scientific methods in life sciences
+author: Jayant, Angel, Kato, Anton, Mari
+title-block-banner: true
+date: last-modified
+date-format: iso
+lang: en-US
+echo: true
+code-fold: true
+toc: true
+toc-location: left
+format:
+  html:
+    embed-resources: true
+knitr:
+  opts_chunk:
+    fig.path: results/figures/PCA_
+    message: false
+    warning: false
+    dev: png
+    dpi: 100
+editor: 
+  markdown: 
+    wrap: sentence
+---
+
+
+Setup
+
+```{r setup}
+#| include: false
+
+library(tidyverse)
+library(knitr)
+library(broom)
+
+dir.create("results_MLR", showWarnings = FALSE)
+
+```
+
+#1 Aim 
+
+The aim of this study is to examine how environmental factors (rainfall, pesticide use, average temperature) and socioeconomic indicators from the World Development Indicators (GDP per capita, population size, life expectancy) affect crop yields (`hg.ha_yield`) across different crops and countries.
+
+#2 Materials and Methods
+
+## Data Preparation
+
+Yield values (`hg.ha_yield`) were log-transformed to reduce skewness. For each crop in `Item`, all variables (yield, environmental factors, and WDI indicators) were standardized within each country (mean = 0, standard deviation = 1). This controls for baseline differences between countries (country fixed effects) and yields comparable standardized regression coefficients ($\beta$).
+
+```{r clean-joindf}
+#1# Define predictors (independent variables) from joindf
+predictors <- c("average_rain_fall_mm_per_year", "pesticides_tonnes", "avg_temp",
+                "GDP_per_capita", "Population", "Life_expectancy")
+#2# open joindf into this document
+load("Data/Maincombineddata.Rdata") 
+
+#3# all crops
+crops_all  <- c("Maize", "Potatoes", "Wheat", "Rice, paddy", "Soybeans")
+
+#4# clan joindf into df_mlr
+df_mlr <- joindf |>
+  filter (Item %in% crops_all, hg.ha_yield > 0) |>
+  
+  group_by(Country, Year, Item) |>
+  summarise(
+    y = log(mean(hg.ha_yield, na.rm = TRUE)),
+    across(all_of(predictors), ~ mean(.x, na.rm = TRUE)),
+    .groups = "drop"
+  ) |>
+  
+  group_by(Country, Year) |>
+  mutate(across(all_of(predictors), ~ mean(.x, na.rm = TRUE))) |>
+  ungroup() |>
+  
+  pivot_wider(
+    id_cols = c(Country, Year, all_of(predictors)),
+    names_from = Item,
+    values_from = y
+  ) |>
+  
+  mutate(across(
+    any_of("average_rain_fall_mm_per_year"),
+    ~ as.numeric(scale(.x))
+  )) |>
+  
+  group_by(Country) |>
+  filter(n() >= 5) |>
+  mutate(across(
+    c(any_of(crops_all), setdiff(predictors, "average_rain_fall_mm_per_year")),
+    ~ {
+      s <- sd(.x, na.rm = TRUE)
+      if (is.na(s) || s == 0) 0 else as.numeric((.x - mean(.x, na.rm = TRUE)) / s)
+    }
+  )) |>
+  ungroup()
+
+
+crops_list <- sort(intersect(names(df_mlr), crops_all))
+```
+
+#3 Results
+
+## Multiple Linear Regression per Crop
+
+```{r mlr-analysis}
+# Run separate MLR for each crop column in df_mlr
+models_mlr <- lapply(crops_list, function(crop_name) {
+  lhs <- paste0("`", crop_name, "`")
+  f <- as.formula(paste(lhs, "~", paste(predictors, collapse = " + ")))
+  lm(f, data = df_mlr)  # lm() automatically drops rows where this specific crop or a predictor is NA
+})
+names(models_mlr) <- crops_list
+
+# Extract standardized coefficients and p-values
+coefs_mlr <- bind_rows(lapply(models_mlr, tidy), .id = "Crop") |>
+  filter(term != "(Intercept)") |>
+  mutate(Significant = ifelse(p.value < 0.05, "yes", "no")) |>
+  select(Crop, Predictor = term, `Beta (Estimate)` = estimate, `Std. Error` = std.error, `p-value` = p.value, Significant)
+
+# Extract model fit (R²)
+r2_mlr <- bind_rows(lapply(models_mlr, glance), .id = "Crop") |>
+  select(Crop, `R-squared` = r.squared, `Adj. R-squared` = adj.r.squared, `Model p-value` = p.value, Observations = nobs)
+
+
+write.csv(coefs_mlr, "results_MLR/mlr_joindf_coefficients.csv", row.names = FALSE)
+write.csv(r2_mlr, "results_MLR/mlr_joindf_r2.csv", row.names = FALSE)
+```
+
+### Model Fit
+
+```{r tbl-mlr-r2}
+#| tbl-cap: Model fit (R-squared) for Multiple Linear Regression by crop.
+kable(r2_mlr, digits = 3)
+```
+
+### Regression Coefficients
+
+```{r tbl-mlr-coefs}
+#| tbl-cap: Standardized regression coefficients (Beta) and p-values by crop.
+kable(coefs_mlr, digits = 3)
+```
+
+### Standardized Effect Sizes
+
+```{r fig-mlr}
+#| fig-cap: Standardized regression coefficients (Beta) with 95% confidence intervals across crops.
+#| fig-width: 12
+#| fig-height: 8
+
+ggplot(coefs_mlr, aes(x = `Beta (Estimate)`, y = Predictor, colour = Significant)) +
+  geom_vline(xintercept = 0, linetype = "dashed", colour = "grey50") +
+  geom_point(size = 2.5) +
+  geom_errorbarh(aes(xmin = `Beta (Estimate)` - 1.96 * `Std. Error`,
+                     xmax = `Beta (Estimate)` + 1.96 * `Std. Error`), height = 0.2) +
+  facet_wrap(~ Crop, ncol = 3) +
+  scale_colour_manual(values = c("no" = "grey60", "yes" = "#D55E00")) +
+  theme_minimal() +
+  labs(x = "Standardized Effect Size (Beta)", y = NULL, colour = "p < 0.05")
+
+ggsave("results_MLR/plot_MLR_joindf.png", width = 12, height = 8, dpi = 300)
+```
+
+# Conclusion
+
+Using Multiple Linear Regression on `joindf`, we quantified the individual effects of climatic conditions (`average_rain_fall_mm_per_year`, `avg_temp`), agricultural inputs (`pesticides_tonnes`), and socioeconomic development (`GDP_per_capita`, `Population`, `Life_expectancy`) on crop yields across countries.
+

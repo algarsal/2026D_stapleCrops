@@ -230,5 +230,300 @@ Loadings with the same sign mean that the variables vary in the same direction a
 The colour of the points shows the year, so we can see how the years are distributed along the axes.
 PCA alone cannot tell if this comes from a common temporal trend.
 
+```{r tbl-loadings-a_yield}
+#| tbl-cap: Loadings of core crop yields and WDI variables in the common PCA.
+
+write.csv(res_a_yield$loadings, "results_FAO/table_A_loadings_yield.csv", row.names = FALSE)
+kable(res_a_yield$loadings, digits = 2)
+```
+
+### A2: Production
+
+```{r fig-pca-a-prod}
+#| fig-cap: Common PCA of core crop production and WDI variables. All countries have the same axes. Points are years (colour) and grey arrows are the variable loadings.
+#| fig-width: 14
+#| fig-height: 12
+
+data_a_production <- E_production |>
+  select(Country, Year, all_of(c(crops_core_production, wdi_all))) |>
+  na.omit() |>
+  group_by(Country) |>
+  filter(n() >= min_years) |>
+  mutate(across(all_of(c(crops_core_production, wdi_all)), ~ as.numeric(scale(.x)))) |>
+  ungroup()
+
+res_a_production <- run_pca(data_a_production, c(crops_core_production, wdi_all))
+
+scores_a_production <- res_a_production$scores |>
+  add_count(Country) |>
+  mutate(Label = paste0(Country, " (n = ", n, ")"))
+
+plot_a_production <- plot_pca(scores_a_production, res_a_production$arrows) +
+  labs(x = paste0("PC1 (", res_a_production$ve, "% variance)"),
+       y = paste0("PC2 (", res_a_production$ve, "% variance)"))
+
+plot_a_production
+ggsave("results_FAO/pca_A_common_production.png", plot_a_production, width = 14, height = 12, dpi = 300)
+```
+
+A total of `r n_distinct(scores_a_production$Country)` countries met the inclusion criteria and were included in this analysis.
+PC1 explains `r res_a_production$ve[1]`% and PC2 explains `r res_a_production$ve[2]`% of the variance.
+The loadings of core crops (Maize and Potatoes) and WDI variables (GDP, Population, Life expectancy and Level of secondary education) on PC1 have the `r ifelse(res_a_production$same_sign, "same", "opposite")` sign (@tbl-loadings-a_production).
+Loadings with the same sign mean that the variables vary in the same direction along PC1, and loadings with opposite signs mean that they vary in opposite directions.
+The colour of the points shows the year, so we can see how the years are distributed along the axes.
+PCA alone cannot tell if this comes from a common temporal trend.
+
+```{r tbl-loadings-a_production}
+#| tbl-cap: Loadings of core crop production and WDI variables in the common PCA.
+
+write.csv(res_a_production$loadings, "results_FAO/table_A_loadings_production.csv", row.names = FALSE)
+kable(res_a_production$loadings, digits = 2)
+```
+
+## B: Country-specific PCA
+
+Here each country uses all the crops and WDI variables that it has with sufficient data.
+Each country has its own axes, so the panels cannot be compared directly.
+The title of each panel shows the number of variables, the number of years with complete data, and the variance explained by PC1 and PC2.
+
+### B1: Yield
+
+```{r fig-pca-b-yield}
+#| fig-cap: Country-specific PCA using all eligible crop yields and WDI variables. Each panel has its own axes. Points are years (colour) and grey arrows are the variable loadings.
+#| fig-width: 14
+#| fig-height: 12
+
+vars_b_yield <- c(yield_all, wdi_all)
+
+vars_b_yield <- c(yield_all, wdi_all)
+
+res_b_yield <- lapply(group_split(E_yield, Country), function(df) {
+  r <- run_pca(df, vars_b_yield)
+  if (is.null(r)) return(NULL)
+  label <- paste0(r$data$Country[1], " (", nrow(r$loadings), " vars, ", nrow(r$data), " years)\n",
+                  "PC1 ", r$ve[1], "%, PC2 ", r$ve[2], "%")
+  r$scores$Label <- label
+  r$arrows$Label <- label
+  r
+})
+res_b_yield <- Filter(Negate(is.null), res_b_yield)
+
+scores_b_yield <- bind_rows(lapply(res_b_yield, `[[`, "scores"))
+arrows_b_yield <- bind_rows(lapply(res_b_yield, `[[`, "arrows"))
+
+plot_b_yield <- plot_pca(scores_b_yield, arrows_b_yield, free = TRUE)
+
+plot_b_yield
+ggsave("results_FAO/pca_B_per_country_yield.png", plot_b_yield, width = 14, height = 12, dpi = 300)
+```
+
+The table gives the information of each country: variables and years used, and the variance explained by PC1 and PC2.
+
+```{r tbl-info-b-yield}
+#| tbl-cap: Variables, years and variance explained (%) in the country-specific yield PCA.
+
+info_b_yield <- bind_rows(lapply(res_b_yield, function(r) {
+  data.frame(Country = r$data$Country[1],
+             Variables = nrow(r$loadings),
+             Years = nrow(r$data),
+             `Variables used` = paste(r$loadings$Crop, collapse = ", "),
+             PC1 = r$ve[[1]], 
+             PC2 = r$ve[[2]],
+             same_sign = r$same_sign,
+             check.names = FALSE)
+}))
+
+info_table_yield <- info_b_yield |>
+  transmute(Country, Variables, Years, `Variables used`, `PC1 (%)` = PC1, `PC2 (%)` = PC2,
+            `Same sign on PC1` = ifelse(same_sign, "yes", "no"))
+
+write.csv(info_table_yield, "results_FAO/table_B_country_info_yield.csv", row.names = FALSE)
+kable(info_table_yield)
+```
+
+The loadings of PC1 show which variables vary in the same direction in each country.
+An empty cell means that the variable was not used in that country.
+
+```{r tbl-loadings-b-yield}
+#| tbl-cap: PC1 loadings of each crop yield and WDI variable in the country-specific PCA.
+
+loadings_b_yield <- bind_rows(lapply(res_b_yield, function(r) cbind(Country = r$data$Country[1], r$loadings))) |>
+  select(Country, Crop, PC1) |>
+  pivot_wider(names_from = Crop, values_from = PC1) |>
+  select(Country, any_of(vars_b_yield))
+
+write.csv(loadings_b_yield, "results_FAO/table_B_PC1_loadings_yield.csv", row.names = FALSE)
+kable(loadings_b_yield, digits = 2)
+```
+
+The variance explained by PC1 depends on the number of variables, so we compare countries only with the same number of variables.
+
+```{r tbl-summary-b-yield}
+#| tbl-cap: Summary of the country-specific yield PCA by number of variables.
+
+summary_b_yield <- info_b_yield |>
+  group_by(Variables) |>
+  summarise(Countries = n(),
+            `Median PC1 (%)` = median(PC1),
+            `Median PC2 (%)` = median(PC2),
+            `Countries with the same sign on PC1` = sum(same_sign))
+
+write.csv(summary_b_yield, "results_FAO/table_B_summary_yield.csv", row.names = FALSE)
+kable(summary_b_yield)
+```
+
+A total of `r nrow(info_b_yield)` countries were included in this analysis.
+In `r sum(info_b_yield$same_sign)` of them all the variables have loadings with the same sign on PC1, which means that the variables vary in the same direction along PC1 (@tbl-loadings-b-yield).
+As in analysis A, the colour of the points only shows how the years are distributed; it does not show if a pattern is caused by a temporal trend.
+
+---
+
+### B2: Production
+
+```{r fig-pca-b-production}
+#| fig-cap: Country-specific PCA using all eligible crop productions and WDI variables. Each panel has its own axes. Points are years (colour) and grey arrows are the variable loadings.
+#| fig-width: 14
+#| fig-height: 12
+
+vars_b_production <- c(production_all, wdi_all)
+
+res_b_production <- lapply(group_split(E_production, Country), function(df) {
+  r <- run_pca(df, vars_b_production)
+  if (is.null(r)) return(NULL)
+  label <- paste0(r$data$Country[1], " (", nrow(r$loadings), " vars, ", nrow(r$data), " years)\n",
+                  "PC1 ", r$ve[1], "%, PC2 ", r$ve[2], "%")
+  r$scores$Label <- label
+  r$arrows$Label <- label
+  r
+})
+res_b_production <- Filter(Negate(is.null), res_b_production)
+
+scores_b_production <- bind_rows(lapply(res_b_production, `[[`, "scores"))
+arrows_b_production <- bind_rows(lapply(res_b_production, `[[`, "arrows"))
+
+plot_b_production <- plot_pca(scores_b_production, arrows_b_production, free = TRUE)
+
+plot_b_production
+ggsave("results_FAO/pca_B_per_country_production.png", plot_b_production, width = 14, height = 12, dpi = 300)
+```
+
+The table gives the information of each country: variables and years used, and the variance explained by PC1 and PC2.
+
+```{r tbl-info-b-production}
+#| tbl-cap: Variables, years and variance explained (%) in the country-specific production PCA.
+
+info_b_production <- bind_rows(lapply(res_b_production, function(r) {
+  data.frame(Country = r$data$Country[1],
+             Variables = nrow(r$loadings),
+             Years = nrow(r$data),
+             `Variables used` = paste(r$loadings$Crop, collapse = ", "),
+             PC1 = r$ve[[1]], PC2 = r$ve[[2]],
+             same_sign = r$same_sign,
+             check.names = FALSE)
+}))
+
+info_table_production <- info_b_production |>
+  transmute(Country, Variables, Years, `Variables used`, `PC1 (%)` = PC1, `PC2 (%)` = PC2,
+            `Same sign on PC1` = ifelse(same_sign, "yes", "no"))
+
+write.csv(info_table_production, "results_FAO/table_B_country_info_production.csv", row.names = FALSE)
+kable(info_table_production)
+```
+
+The loadings of PC1 show which variables vary in the same direction in each country.
+An empty cell means that the variable was not used in that country.
+
+```{r tbl-loadings-b-production}
+#| tbl-cap: PC1 loadings of each crop production and WDI variable in the country-specific PCA.
+
+loadings_b_production <- bind_rows(lapply(res_b_production, function(r) cbind(Country = r$data$Country[1], r$loadings))) |>
+  select(Country, Crop, PC1) |>
+  pivot_wider(names_from = Crop, values_from = PC1) |>
+  select(Country, any_of(vars_b_production))
+
+write.csv(loadings_b_production, "results_FAO/table_B_PC1_loadings_production.csv", row.names = FALSE)
+kable(loadings_b_production, digits = 2)
+```
+
+The variance explained by PC1 depends on the number of variables, so we compare countries only with the same number of variables.
+
+```{r tbl-summary-b-production}
+#| tbl-cap: Summary of the country-specific production PCA by number of variables.
+
+summary_b_production <- info_b_production |>
+  group_by(Variables) |>
+  summarise(Countries = n(),
+            `Median PC1 (%)` = median(PC1),
+            `Median PC2 (%)` = median(PC2),
+            `Countries with the same sign on PC1` = sum(same_sign))
+
+write.csv(summary_b_production, "results_FAO/table_B_summary_production.csv", row.names = FALSE)
+kable(summary_b_production)
+```
+
+A total of `r nrow(info_b_production)` countries were included in this analysis.
+In `r sum(info_b_production$same_sign)` of them all the variables have loadings with the same sign on PC1, which means that the variables vary in the same direction along PC1 (@tbl-loadings-b-production).
+As in analysis A, the colour of the points only shows how the years are distributed; it does not show if a pattern is caused by a temporal trend.
+
+
+
+## Countries not included
+
+A PCA needs at least 2 variables with enough years, and at least `r min_years` years in which all these variables have data together.
+Analysis A needs at least `r min_years` years with complete data for the core crops (Maize and Potatoes) and all WDI variables.
+The tables show why a country is missing from analysis A or B.
+
+### Yield: Excluded countries
+
+```{r tbl-excluded-yield}
+#| tbl-cap: Countries missing from yield analysis A or B.
+
+excluded_yield <- bind_rows(lapply(group_split(E_yield, Country), function(df) {
+  ok <- vars_b_yield[colSums(!is.na(df[vars_b_yield])) >= min_years]
+  data.frame(Country = df$Country[1],
+             vars_enough = length(ok),
+             years_all   = if (length(ok) > 0) nrow(na.omit(df[ok])) else 0L,
+             years_core  = nrow(na.omit(df[c(crops_core_yield, wdi_all)])),
+             in_A = df$Country[1] %in% scores_a_yield$Country,
+             in_B = df$Country[1] %in% scores_b_yield$Country)
+})) |>
+  filter(!in_A | !in_B) |>
+  mutate(across(c(in_A, in_B), ~ ifelse(.x, "yes", "no")))
+
+write.csv(excluded_yield, "results_FAO/table_excluded_countries_yield.csv", row.names = FALSE)
+kable(excluded_yield, col.names = c("Country", "Variables with enough years", "Years with all these variables",
+                                    "Years with core crops and WDI", "In A", "In B"))
+```
+
+### Production: Excluded countries
+
+```{r tbl-excluded-prod}
+#| tbl-cap: Countries missing from production analysis A or B.
+
+excluded_production <- bind_rows(lapply(group_split(E_production, Country), function(df) {
+  ok <- vars_b_production[colSums(!is.na(df[vars_b_production])) >= min_years]
+  data.frame(Country = df$Country[1],
+             vars_enough = length(ok),
+             years_all   = if (length(ok) > 0) nrow(na.omit(df[ok])) else 0L,
+             years_core  = nrow(na.omit(df[c(crops_core_production, wdi_all)])),
+             in_A = df$Country[1] %in% scores_a_production$Country,
+             in_B = df$Country[1] %in% scores_b_production$Country)
+}))  |>
+  filter(!in_A | !in_B) |>
+  mutate(across(c(in_A, in_B), ~ ifelse(.x, "yes", "no")))
+
+write.csv(excluded_production, "results_FAO/table_excluded_countries_production.csv", row.names = FALSE)
+kable(excluded_production, col.names = c("Country", "Variables with enough years", "Years with all these variables",
+                                         "Years with core crops and WDI", "In A", "In B"))
+```
+
+# Conclusion
+
+We used PCA to explore patterns among crop yields, crop production, and socioeconomic WDI variables across countries.
+In the common PCA of core crop yields and WDI variables (`r n_distinct(scores_a_yield$Country)` countries), PC1 explained `r res_a_yield$ve[1]`% and PC2 explained `r res_a_yield$ve[2]`% of the variance, and the variables had loadings with the `r ifelse(res_a_yield$same_sign, "same", "opposite")` sign on PC1.
+Similarly, in the common PCA of core crop production and WDI variables (`r n_distinct(scores_a_production$Country)` countries), PC1 explained `r res_a_production$ve[1]`% and PC2 explained `r res_a_production$ve[2]`% of the variance, with loadings having the `r ifelse(res_a_production$same_sign, "same", "opposite")` sign on PC1.
+In the country-specific PCA, all eligible variables had loadings with the same sign on PC1 in `r sum(info_b_yield$same_sign)` of `r nrow(info_b_yield)` countries for yield, and in `r sum(info_b_production$same_sign)` of `r nrow(info_b_production)` countries for production, indicating that in these countries agricultural outputs and socioeconomic indicators vary in the same direction along PC1.
+
+
 
 
