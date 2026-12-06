@@ -18,7 +18,56 @@ Citations include:
 2) PATEL, RISHI. n.d. “Crop Yield Prediction Dataset.” Www.Kaggle.Com. Accessed December 6, 2026. https://www.kaggle.com/datasets/patelris/crop-yield-prediction-dataset;
 3) "FAO catalog." n.d. “Crop Production, Yield, Harvested Area and Processed (Crops - Crop Production, Yield and Harvested Area) - FAOSTAT - Crop Production, Yield, Harvested Area and Processed.” Fao.Org. Accessed December 6, 2026. https://data.apps.fao.org/catalog/dataset/crop-production-yield-harvested-area-and-processed-global-national-annual-faostat/resource/baad642c-1067-4a94-85ff-9a664fffba58;
 4) Garmendia, Alfonso. 2025. “R for Life Sciences. Chapter 5: Hypothesis Testing.” Personales.Upv.Es. July 23, 2025. https://personales.upv.es/algarsal/R-tutorials/05_Tutorial-5_R-hypotheses-testing.html.
-# Objectives and hypotheses.
+   
+## Objectives and Hypotheses
+
+### Aim
+
+The aim of this study is to explore and model staple crop yields using multivariate and statistical methods. The project has two parts:
+
+1. **PCA part:** use Principal Component Analysis (PCA) to explore patterns and relationships among crop yields across countries.
+2. **Modelling part:** build and evaluate predictive models of staple crop yield in Asia.
+
+### Part 1: Principal Component Analysis (PCA)
+
+We want to:
+
+- Identify which crops show similar patterns of variation across countries.
+- Understand how much of the total variance is explained by each principal component.
+
+We use the yields of five crops (**Maize, Potatoes, Wheat, Rice (paddy) and Soybeans**) from the Kaggle and FAO data (1990 to 2013).
+
+### Part 2: Yield Prediction in Asia
+
+Develop and evaluate predictive models of staple crop yield in Asia and perform an exploratory data analysis of crop yield and its relationship with:
+- Rainfall
+- Temperature
+- Pesticide use
+- GDP per capita
+- Life expectancy
+- Population
+
+### Main Analyses
+
+To reach these objectives we perform the following analyses:
+
+- Correlation analysis between variables
+- Multivariate analysis (including PCA)
+- Linear models or Generalised Linear Models (GLMs)
+- Analysis of changes and trends over time
+
+### Hypotheses
+
+**PCA**
+
+- **H1:** Crop yields are correlated across countries, so a small number of principal components (for example, the first two) explain most of the total variance.
+- **H2:** Crops with similar growing conditions (for example, Wheat and Potatoes) show similar patterns of variation and group together in the PCA.
+
+**Yield and explanatory variables**
+
+- **H3:** Rainfall, temperature and pesticide use have a significant effect on crop yield in Asia.
+- **H4:** Socio-economic variables (GDP per capita, life expectancy and population) are associated with crop yield, with higher-income countries showing higher yields.
+- **H5:** Crop yields have changed significantly over time (1990 to 2013), with a general increasing trend.
 
 
 
