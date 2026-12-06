@@ -46,8 +46,8 @@ We used the yields of five crops (Maize, Potatoes, Wheat, Rice, Soybeans) from t
 We made one row for each country and year, and one column for each crop. Repeated values were averaged.
 We applied a logarithmic transformation to crop yields to reduce differences in scale and potential skewness. Before PCA, the variables were centred and scaled so that each crop contributed on a comparable scale.
 
-```{r load-data}
-load("Data/Maincombineddata.Rdata")   # gives the table "joindf"
+```{r load-data1}
+load("../Data/Maincombineddata.Rdata")   # gives the table "joindf"
 ```
 
 
