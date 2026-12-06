@@ -31,7 +31,7 @@ The FAO/WDI data adds three socio-economic variables for each country and year: 
 ### 3. Tools Used For data Cleaning 
 
 - **R** and **RStudio**
-- R packages: [list the packages you used, e.g. `dplyr`, `tidyr`]
+- R packages: [list the packages we used, e.g. `dplyr`, `tidyr`]
 
 ### 4. Folder Structure
 
