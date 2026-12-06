@@ -1,0 +1,198 @@
+---
+title: "Multivariate analysis"
+format: html
+editor: visual
+---
+
+```{r}
+load("Data/Maincombineddata.Rdata")
+```
+
+```{r}
+# Multivariate regression to predict crop yield (hg.ha_yield)
+# Output: results/regression_results.xlsx
+# Packages: install.packages(c("dplyr", "tidyr", "car", "writexl"))
+
+library(dplyr)
+library(tidyr)
+library(car)      # vif()
+library(writexl)  # write_xlsx()
+
+dir.create("results", showWarnings = FALSE)
+
+# ---- 0. Settings ------------------------------------------------------------
+LOG_TRANSFORM <- FALSE   # TRUE = log10 of skewed variables BEFORE z-normalisation
+response <- "hg.ha_yield"
+vars_all <- c("avg_temp", "pesticides_tonnes", "Year",
+              "average_rain_fall_mm_per_year", "GDP_per_capita",
+              "Population", "Life_expectancy")
+
+# ---- 1. Load and prepare data ----------------------------------------------
+load("../Data/Maincombineddata.Rdata")   # gives the table "joindf"
+
+df <- joindf |>
+  select(all_of(c(response, vars_all, "Item"))) |>
+  drop_na()
+
+cat("Rows before drop_na:", nrow(joindf), "| after:", nrow(df), "\n")
+
+if (LOG_TRANSFORM) {
+  df <- df |> mutate(across(c(hg.ha_yield, pesticides_tonnes,
+                              GDP_per_capita, Population), log10))
+}
+
+# ---- 2. Z-normalisation (all variables, including the response) -------------
+num_cols <- c(response, vars_all)
+norm_info <- data.frame(
+  Variable = num_cols,
+  Mean     = sapply(df[num_cols], mean),
+  SD       = sapply(df[num_cols], sd),
+  row.names = NULL
+)
+dfz <- df |>
+  mutate(across(all_of(num_cols), ~ (.x - mean(.x)) / sd(.x)),
+         Item = factor(Item))
+dfz_num <- dfz |> select(-Item)   # numeric-only data for the main stepwise search
+
+# ---- 3. Helper functions ----------------------------------------------------
+model_stats <- function(fit, label) {
+  s <- summary(fit)
+  fp <- if (is.null(s$fstatistic)) NA_real_ else
+    pf(s$fstatistic[1], s$fstatistic[2], s$fstatistic[3], lower.tail = FALSE)
+  data.frame(
+    Model      = label,
+    Predictors = ifelse(length(attr(terms(fit), "term.labels")) == 0, "(intercept only)",
+                        paste(attr(terms(fit), "term.labels"), collapse = " + ")),
+    n          = nobs(fit),
+    R2         = s$r.squared,
+    Adj_R2     = s$adj.r.squared,
+    Model_p_value = fp,
+    AIC        = AIC(fit),
+    BIC        = BIC(fit)
+  )
+}
+
+coef_table <- function(fit, label) {
+  cf <- summary(fit)$coefficients
+  data.frame(Model = label, Term = rownames(cf), Estimate = cf[, 1],
+             Std_Error = cf[, 2], t_value = cf[, 3], p_value = cf[, 4],
+             row.names = NULL)
+}
+
+vif_table <- function(fit, label) {
+  if (length(attr(terms(fit), "term.labels")) < 2) return(NULL)
+  v <- car::vif(fit)
+  if (is.matrix(v)) {                    # factor present -> GVIF
+    vv <- v[, "GVIF"]^(1 / v[, "Df"])    # comparable to an ordinary VIF
+    nm <- rownames(v)
+  } else { vv <- v; nm <- names(v) }
+  data.frame(Model = label, Variable = nm, VIF = as.numeric(vv),
+             Flag = ifelse(vv > 10, "High (>10)", ifelse(vv > 5, "Moderate (>5)", "OK")),
+             row.names = NULL)
+}
+
+# ---- 4. Models 1 and 2 ------------------------------------------------------
+m1 <- lm(hg.ha_yield ~ avg_temp + pesticides_tonnes, data = dfz)
+m2 <- lm(hg.ha_yield ~ avg_temp + pesticides_tonnes + Year, data = dfz)
+
+# Additional models
+m3  <- lm(hg.ha_yield ~ avg_temp + pesticides_tonnes + average_rain_fall_mm_per_year, data = dfz)
+m4  <- lm(hg.ha_yield ~ avg_temp + pesticides_tonnes + Year + average_rain_fall_mm_per_year, data = dfz)
+m5  <- lm(hg.ha_yield ~ avg_temp + average_rain_fall_mm_per_year, data = dfz)               # climate only
+m6  <- lm(hg.ha_yield ~ GDP_per_capita + Population + Life_expectancy, data = dfz)          # socio-economic only
+m7  <- lm(hg.ha_yield ~ avg_temp + pesticides_tonnes + Item, data = dfz)                    # + crop type
+m8  <- lm(hg.ha_yield ~ avg_temp + pesticides_tonnes + Year + Item, data = dfz)
+m9  <- lm(hg.ha_yield ~ avg_temp + average_rain_fall_mm_per_year + pesticides_tonnes + Item, data = dfz)
+
+# ---- 5. Full model + stepwise (both directions, AIC) ------------------------
+null_fit <- lm(hg.ha_yield ~ 1, data = dfz_num)
+full_fit <- lm(hg.ha_yield ~ ., data = dfz_num)          # all numeric variables
+
+step_fit <- step(null_fit,
+                 scope = list(lower = ~ 1, upper = formula(full_fit)),
+                 direction = "both", trace = 0)
+
+# Rebuild every step of the path to get R2, p-value and AIC at each step
+path <- step_fit$anova
+terms_now <- character(0)
+step_rows <- list()
+for (i in seq_len(nrow(path))) {
+  st <- as.character(path$Step[i])
+  action <- "Start (intercept only)"
+  var_p  <- NA_real_
+  if (i > 1) {
+    var <- sub("^[+-] ", "", st)
+    if (startsWith(st, "+")) {
+      terms_now <- c(terms_now, var); action <- paste("Added", var)
+    } else {
+      terms_now <- setdiff(terms_now, var); action <- paste("Removed", var)
+    }
+  }
+  fml <- if (length(terms_now) == 0) hg.ha_yield ~ 1 else
+    reformulate(terms_now, response = "hg.ha_yield")
+  fit <- lm(fml, data = dfz_num)
+  if (i > 1 && startsWith(st, "+"))
+    var_p <- summary(fit)$coefficients[var, 4]
+  ms <- model_stats(fit, paste("Step", i - 1))
+  step_rows[[i]] <- cbind(Step = i - 1, Action = action, ms[, -1],
+                          Added_variable_p_value = var_p)
+}
+step_table <- bind_rows(step_rows)
+
+# ---- 6. Collect results -----------------------------------------------------
+m_final <- step_fit
+
+# Full model with crop type, and a second stepwise search that may also pick crop
+full_item <- lm(hg.ha_yield ~ ., data = dfz)
+null_item <- lm(hg.ha_yield ~ 1, data = dfz)
+step_item <- step(null_item,
+                  scope = list(lower = ~ 1, upper = formula(full_item)),
+                  direction = "both", trace = 0)
+
+models <- list(
+  "Model 1: temp + pesticides"                 = m1,
+  "Model 2: temp + pesticides + Year"          = m2,
+  "Model 3: temp + pesticides + rainfall"      = m3,
+  "Model 4: temp + pesticides + Year + rain"   = m4,
+  "Model 5: climate only (temp + rain)"        = m5,
+  "Model 6: socio-economic only"               = m6,
+  "Model 7: temp + pesticides + crop"          = m7,
+  "Model 8: temp + pesticides + Year + crop"   = m8,
+  "Model 9: temp + rain + pesticides + crop"   = m9,
+  "Model 10: full numeric (all variables)"     = full_fit,
+  "Model 11: full numeric + crop"              = full_item,
+  "Model 12: stepwise final (numeric)"         = m_final,
+  "Model 13: stepwise final (numeric + crop)"  = step_item
+)
+
+comparison <- bind_rows(lapply(names(models), function(nm) model_stats(models[[nm]], nm)))
+coefs      <- bind_rows(lapply(names(models), function(nm) coef_table(models[[nm]], nm)))
+vifs       <- bind_rows(lapply(names(models), function(nm) vif_table(models[[nm]], nm)))
+
+notes <- data.frame(Notes = c(
+  "All variables (including hg.ha_yield) were z-normalised before modelling: (x - mean) / sd.",
+  paste("LOG_TRANSFORM =", LOG_TRANSFORM),
+  paste("Rows used:", nrow(df), "of", nrow(joindf), "(rows with missing values removed)."),
+  "Stepwise: start from intercept-only model, direction = both, selection by AIC.",
+  "AIC/BIC in this file come from AIC()/BIC(); step() uses extractAIC(), which differs by a constant, so rankings are the same.",
+  "VIF guide: < 5 OK, 5-10 moderate, > 10 high collinearity. For models with crop (a factor), GVIF^(1/Df) is reported, comparable to a VIF.",
+  "Crop (Item) is categorical: it enters as dummy variables (one crop is the reference) and is not z-normalised.",
+  "Rows are country-crop-year observations, so they are not independent; p-values are likely too optimistic."
+))
+
+# ---- 7. Write Excel ---------------------------------------------------------
+write_xlsx(
+  list(Notes = notes,
+       Normalization = norm_info,
+       Model_comparison = comparison,
+       Stepwise_path = step_table,
+       Coefficients = coefs,
+       VIF = vifs),
+  path = "results/regression_results.xlsx"
+)
+
+print(comparison)
+print(step_table)
+print(vifs)
+cat("Saved: results/regression_results.xlsx\n")
+```
