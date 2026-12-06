@@ -1,5 +1,7 @@
 # 2026D_stapleCrops
+
 title: "Predicting Staple Crop Yields in Asia under Climate Variability: Reproducing and Extending a Regression and Machine Learning Analysis in R"
+
 Group members: 
 
 | Name                 | GitHub username                                 |
@@ -13,13 +15,35 @@ Group members:
 # Introduction. Why your project is interesting? and What is known already about it?  
 Our project aims on predicting staple crop yields in Asian countries considering climate variability, since Asia's crop production is notably high and climate change in general is a problematic topic for many reasons. Especially we chose to focus on Asian countries to see how developing countries are affected by given subject and consider the time factor as one of the variables as well. 
 Until this point it's known that machine learning and coupled climate-crop models can capture complex, non-linear yield swings driven mainly by temperature and rainfall shifts, though forecast skill varies by season, region, and lead time.
+
 Citations include:
+
 1) D. Hortizuela, Richard, and Thelma D. Palaoag. 2025. “Predicting Staple Crop Yields Under Climate Variability Using Multiple Regression Techniques.” Indonesian Journal of Electrical Engineering and Computer Science 40 (3): 1531. https://doi.org/10.11591/ijeecs.v40.i3.pp1531-1538;
 2) PATEL, RISHI. n.d. “Crop Yield Prediction Dataset.” Www.Kaggle.Com. Accessed December 6, 2026. https://www.kaggle.com/datasets/patelris/crop-yield-prediction-dataset;
 3) "FAO catalog." n.d. “Crop Production, Yield, Harvested Area and Processed (Crops - Crop Production, Yield and Harvested Area) - FAOSTAT - Crop Production, Yield, Harvested Area and Processed.” Fao.Org. Accessed December 6, 2026. https://data.apps.fao.org/catalog/dataset/crop-production-yield-harvested-area-and-processed-global-national-annual-faostat/resource/baad642c-1067-4a94-85ff-9a664fffba58;
 4) Garmendia, Alfonso. 2025. “R for Life Sciences. Chapter 5: Hypothesis Testing.” Personales.Upv.Es. July 23, 2025. https://personales.upv.es/algarsal/R-tutorials/05_Tutorial-5_R-hypotheses-testing.html.
    
 ## Objectives and Hypotheses
+
+Objectives for correlation analysis:
+1) Describe the variables and normalise skewed ones;
+2) Measure the direction and strength of each predictor–crop association;
+3) Check how the predictors relate to each other, to decide which belong in the later multiple regression;
+4) Compare whether the same predictors matter for all crops.
+
+Objective of Linear models or Generalised Linear Models (GLMs): 
+to test if changes in the independent variables (such as temperature, pesticide use...) within one country are associated with change in crop yield
+
+Objective Analysis of changes and trends over time:
+To describe and quantify how the yields of five staple crops (maize, potatoes, rice paddy, soybeans, wheat) changed between 1990 and 2013
+in 17 Asian countries, and to compare these changes with trends in development indicators (GDP, life expectancy, population) and in
+climate and input variables (temperature, rainfall, pesticide use). These analyses are descriptive: they show whether and how fast
+variables changed, not why. A shared upward trend in yield and GDP does not show that one causes the other, because both could simply be
+rising with time. Testing the relationship between yield and its predictors needs the multiple linear regression and correlation
+analyses.
+
+Objective of Data visualisation using maps:
+represent the dataset using choropleth data visualization techniques.
 
 ### Aim
 
@@ -58,6 +82,14 @@ To reach these objectives we perform the following analyses:
 
 ### Hypotheses
 
+*Correlation Hypotheses*. For every predictor–crop pair, H₀ is ρ = 0 (no monotonic association) and H₁ is ρ ≠ 0. Your expectations, with reasons:
+
+GDP and life expectancy are positively associated with yield. Richer countries have better varieties, inputs and infrastructure.
+Pesticide use is positively associated with yield. Crop protection reduces losses, which fits your plant protection subject.
+Rainfall is positively associated with yield for rain-dependent crops (rice, maize, soybeans). There is no clear expectation for potatoes and wheat.
+Temperature is probably weak or non-linear. Each crop has an optimum range.
+Population has no biological expectation. Any association would be indirect.
+
 **PCA**
 
 - **H1:** Crop yields are correlated across countries, so a small number of principal components (for example, the first two) explain most of the total variance.
@@ -69,9 +101,26 @@ To reach these objectives we perform the following analyses:
 - **H4:** Socio-economic variables (GDP per capita, life expectancy and population) are associated with crop yield, with higher-income countries showing higher yields.
 - **H5:** Crop yields have changed significantly over time (1990 to 2013), with a general increasing trend.
 
+Hypotheses of Linear models or Generalised Linear Models (GLMs):
+H₀: Changes in temperature, pesticide use, GDP per capita, population, and life expectancy within a country do not significantly explain crop yield changes once country differences and global time trends are controlled for.
+H₁: Higher pesticide use and improvements in socioeconomic indicators (GDP per capita, life expectancy) are positively associated with crop yields within countries, whereas temperature changes affect yields differently depending on the crop.
 
+Hypothesis for Analysis of changes and trends over time:
+H₀: There is no linear change in crop yield over time (slope = 0) for any crop or country.
+H₁: Crop yields changed over time (slope ≠ 0). We expect an increase, in line with the rising trends in the mean yield plot.
+
+Hypotheses of Data visualisation using maps:
+No hypotheses, just working and plotting the raw data. diffeences in production and other variables among other countries.
 
 # Results. Figures and tables with captions and description of what do they mean. Never include citations in this part. This is only your work.
+
+For the PCA analysis you can see -> 2026D_stapleCrops / Analysis / PCA.qmd;
+For correlation analysis you can see ->  2026D_stapleCrops / Correlation analysis between variables.qmd;
+For  Linear models or Generalised Linear Models (GLMs) -> 2026D_stapleCrops/MLR_Analysis.qmd;
+For  Analysis of changes and trends over time -> 2026D_stapleCrops /changes_and _trends.qmd;
+For multivariate analysys -> 2026D_stapleCrops / Multivariate analysis.qmd;
+For Data visualisation using maps -> in progress. 
+
 ## Methods
 
 ### 1. Data Sources
