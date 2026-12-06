@@ -15,7 +15,7 @@ format:
     embed-resources: true
 knitr:
   opts_chunk:
-    fig.path: results/figures/PCA_
+    fig.path: results_MLR/figures/MLR_
     message: false
     warning: false
     dev: png
@@ -24,104 +24,122 @@ editor:
   markdown: 
     wrap: sentence
 ---
+```{r}
+
+```
 
 
 Setup
 
 ```{r setup}
 #| include: false
-
+#install.packages("fixest")
 library(tidyverse)
 library(knitr)
 library(broom)
-
-dir.create("results_MLR", showWarnings = FALSE)
+library(fixest)
+library(car)
+dir.create("results_MLR/figures", recursive = TRUE, showWarnings = FALSE)
 
 ```
 
-#1 Aim 
+# Aim 
 
-The aim of this study is to examine how environmental factors (rainfall, pesticide use, average temperature) and socioeconomic indicators from the World Development Indicators (GDP per capita, population size, life expectancy) affect crop yields (`hg.ha_yield`) across different crops and countries.
+The aim of this study is to examine how environmental factors (rainfall and average temperature), socioeconomic indicators from the World Development Indicators (GDP per capita, population size and life expectancy) and pesticide use are related to crop yields (`hg.ha_yield`) across different crops and countries.
 
-#2 Materials and Methods
+# Materials and Methods
 
 ## Data Preparation
 
-Yield values (`hg.ha_yield`) were log-transformed to reduce skewness. For each crop in `Item`, all variables (yield, environmental factors, and WDI indicators) were standardized within each country (mean = 0, standard deviation = 1). This controls for baseline differences between countries (country fixed effects) and yields comparable standardized regression coefficients ($\beta$).
+Because crop yields (hg.ha_yield) and some of the predictors (pesticides_tonnes, GDP_per_capita, Population) are heavily right-skewed (broad scales with extreme values), we log-transformed them first (using log1p for pesticides so zeros are kept). We had to drop annual rainfall from the regression models because it stays constant over time within each country in our data set.
+
+Instead of running a simple pooled regression, we used two-way fixed effects models (fixest::feols) including **Country** and **Year** fixed effects for countries with at least five years o data per crop. This accounts for general differences between countries and global time trends. Since observations from the same country are not independent over time, we clustered the standard errors by country. To compare the effect sizes (β) across variables, all predictors and yields were standardized (M = 0, SD = 1) within each crop's sample, and p-values were corrected for multiple testing with the Benjamini–Hochberg method.
 
 ```{r clean-joindf}
-#1# Define predictors (independent variables) from joindf
-predictors <- c("average_rain_fall_mm_per_year", "pesticides_tonnes", "avg_temp",
-                "GDP_per_capita", "Population", "Life_expectancy")
-#2# open joindf into this document
+#1 open joindf into this document
 load("Data/Maincombineddata.Rdata") 
 
-#3# all crops
+#2 Define predictors (independent variables) from joindf
+predictors_raw <- c("average_rain_fall_mm_per_year", "pesticides_tonnes", "avg_temp","GDP_per_capita", "Population", "Life_expectancy")
+
+#3 all crops
 crops_all  <- c("Maize", "Potatoes", "Wheat", "Rice, paddy", "Soybeans")
 
-#4# clan joindf into df_mlr
+#4 clan joindf into df_mlr
 df_mlr <- joindf |>
   filter (Item %in% crops_all, hg.ha_yield > 0) |>
   
   group_by(Country, Year, Item) |>
   summarise(
     y = log(mean(hg.ha_yield, na.rm = TRUE)),
-    across(all_of(predictors), ~ mean(.x, na.rm = TRUE)),
+    across(all_of(predictors_raw), ~ mean(.x, na.rm = TRUE)),
     .groups = "drop"
   ) |>
   
   group_by(Country, Year) |>
-  mutate(across(all_of(predictors), ~ mean(.x, na.rm = TRUE))) |>
+  mutate(across(all_of(predictors_raw), ~ mean(.x, na.rm = TRUE))) |>
   ungroup() |>
   
   pivot_wider(
-    id_cols = c(Country, Year, all_of(predictors)),
+    id_cols = c(Country, Year, all_of(predictors_raw)),
     names_from = Item,
     values_from = y
   ) |>
-  
-  mutate(across(
-    any_of("average_rain_fall_mm_per_year"),
-    ~ as.numeric(scale(.x))
-  )) |>
-  
-  group_by(Country) |>
-  filter(n() >= 5) |>
-  mutate(across(
-    c(any_of(crops_all), setdiff(predictors, "average_rain_fall_mm_per_year")),
-    ~ {
-      s <- sd(.x, na.rm = TRUE)
-      if (is.na(s) || s == 0) 0 else as.numeric((.x - mean(.x, na.rm = TRUE)) / s)
-    }
-  )) |>
-  ungroup()
+  mutate(
+    log_pesticides = log1p(pesticides_tonnes),
+   log_gdp        = ifelse(GDP_per_capita > 0, log(GDP_per_capita), NA_real_),
+     log_pop        = ifelse(Population > 0, log(Population), NA_real_)
+   ) |>
+   arrange(Country, Year)
+
+#5 Final predictors for TWFE model (rainfall excluded as constant within countries)
+predictors <- c("log_pesticides", "avg_temp", "log_gdp", "log_pop", "Life_expectancy")
 
 
 crops_list <- sort(intersect(names(df_mlr), crops_all))
 ```
 
-#3 Results
+# Results
 
 ## Multiple Linear Regression per Crop
 
 ```{r mlr-analysis}
-# Run separate MLR for each crop column in df_mlr
+#1 run separate MLR for each crop column in df_mlr
 models_mlr <- lapply(crops_list, function(crop_name) {
-  lhs <- paste0("`", crop_name, "`")
-  f <- as.formula(paste(lhs, "~", paste(predictors, collapse = " + ")))
-  lm(f, data = df_mlr)  # lm() automatically drops rows where this specific crop or a predictor is NA
+   sub_df <- df_mlr |>
+    select(Country, Year, y = all_of(crop_name), all_of(predictors)) |>
+    drop_na() |>
+    group_by(Country) |>
+    filter(n() >= 5) |>
+    ungroup() |>
+    mutate(across(c(y, all_of(predictors)), ~ as.numeric(scale(.x))))
+
+  f <- as.formula(paste("y ~", paste(predictors, collapse = " + "), "| Country + Year"))
+  feols(f, data = sub_df, cluster = ~Country)
 })
 names(models_mlr) <- crops_list
 
-# Extract standardized coefficients and p-values
+#2 extract standardized coefficients and p-values
 coefs_mlr <- bind_rows(lapply(models_mlr, tidy), .id = "Crop") |>
-  filter(term != "(Intercept)") |>
-  mutate(Significant = ifelse(p.value < 0.05, "yes", "no")) |>
-  select(Crop, Predictor = term, `Beta (Estimate)` = estimate, `Std. Error` = std.error, `p-value` = p.value, Significant)
-
-# Extract model fit (R²)
-r2_mlr <- bind_rows(lapply(models_mlr, glance), .id = "Crop") |>
-  select(Crop, `R-squared` = r.squared, `Adj. R-squared` = adj.r.squared, `Model p-value` = p.value, Observations = nobs)
+  mutate(
+    `Adj. p-value (BH)` = p.adjust(p.value, method = "BH"),
+    Significant = ifelse(`Adj. p-value (BH)` < 0.05, "yes", "no")
+  ) |>
+  select(
+    Crop, Predictor = term, `Beta (Estimate)` = estimate,
+    `Clustered SE` = std.error, `p-value` = p.value, `Adj. p-value (BH)`, Significant
+  )
+#3 extract model fit (R^2)
+r2_mlr <- bind_rows(lapply(names(models_mlr), function(cname) {
+  m <- models_mlr[[cname]]
+  tibble(
+    Crop = cname,
+    `R-squared` = r2(m, "r2"),
+    `Within R-squared` = r2(m, "wr2"),
+    Observations = nobs(m),
+    Countries = length(fixef(m)$Country)
+  )
+}))
 
 
 write.csv(coefs_mlr, "results_MLR/mlr_joindf_coefficients.csv", row.names = FALSE)
@@ -151,18 +169,51 @@ kable(coefs_mlr, digits = 3)
 
 ggplot(coefs_mlr, aes(x = `Beta (Estimate)`, y = Predictor, colour = Significant)) +
   geom_vline(xintercept = 0, linetype = "dashed", colour = "grey50") +
-  geom_point(size = 2.5) +
-  geom_errorbarh(aes(xmin = `Beta (Estimate)` - 1.96 * `Std. Error`,
-                     xmax = `Beta (Estimate)` + 1.96 * `Std. Error`), height = 0.2) +
+  geom_pointrange(
+    aes(
+      xmin = `Beta (Estimate)` - 1.96 * `Clustered SE`,
+      xmax = `Beta (Estimate)` + 1.96 * `Clustered SE`
+    ),
+    size = 0.6
+  ) +
   facet_wrap(~ Crop, ncol = 3) +
   scale_colour_manual(values = c("no" = "grey60", "yes" = "#D55E00")) +
   theme_minimal() +
-  labs(x = "Standardized Effect Size (Beta)", y = NULL, colour = "p < 0.05")
+  labs(x = "Standardized Effect Size (Beta)", y = NULL, colour = "FDR < 0.05")
 
 ggsave("results_MLR/plot_MLR_joindf.png", width = 12, height = 8, dpi = 300)
 ```
 
+```{r diagnostics}
+# 1 multicollinearity (VIF)
+vif_df <- df_mlr |> select(all_of(predictors)) |> drop_na()
+vif_vals <- car::vif(lm(rnorm(nrow(vif_df)) ~ ., data = vif_df))
+kable(tibble(Predictor = names(vif_vals), VIF = round(vif_vals, 2)))
+
+# 2 residuals & Q-Q plots
+diag_df <- bind_rows(lapply(names(models_mlr), function(cname) {
+  m <- models_mlr[[cname]]
+  tibble(Crop = cname, Fitted = fitted(m), Residuals = resid(m))
+}))
+
+ggplot(diag_df, aes(x = Fitted, y = Residuals)) +
+  geom_point(alpha = 0.3, size = 1) +
+  geom_hline(yintercept = 0, linetype = "dashed", colour = "red") +
+  facet_wrap(~ Crop, scales = "free") +
+  theme_minimal()
+
+ggplot(diag_df, aes(sample = Residuals)) +
+  stat_qq(alpha = 0.3, size = 1) +
+  stat_qq_line(colour = "red") +
+  facet_wrap(~ Crop, scales = "free") +
+  theme_minimal()
+```
+
 # Conclusion
 
-Using Multiple Linear Regression on `joindf`, we quantified the individual effects of climatic conditions (`average_rain_fall_mm_per_year`, `avg_temp`), agricultural inputs (`pesticides_tonnes`), and socioeconomic development (`GDP_per_capita`, `Population`, `Life_expectancy`) on crop yields across countries.
+Using two-way fixed effects regressions on `joindf`, we analyzed how climate, pesticide use, and socioeconomic indicators relate to crop yields while controlling for country baselines and general time trends. The models explained a large share of total variance ($R^2$ between `r round(min(r2_mlr[["R-squared"]]), 3)` and `r round(max(r2_mlr[["R-squared"]]), 3)`), though within-country variance explained by the predictors alone was much smaller (Within-$R^2$ between `r round(min(r2_mlr[["Within R-squared"]]), 3)` and `r round(max(r2_mlr[["Within R-squared"]]), 3)`). After adjusting for multiple testing ($\text{FDR} < 0.05$) and clustering standard errors by country, `r ifelse(sum(coefs_mlr$Significant == "yes") == 0, "none of the individual predictors remained statistically significant across any of the five crops", paste(sum(coefs_mlr$Significant == "yes"), "predictor–crop associations remained statistically significant"))`. This suggests that apparent relationships in simpler models are largely driven by shared time trends and baseline differences between countries rather than direct within-country effects.
+
+
+
+
 
