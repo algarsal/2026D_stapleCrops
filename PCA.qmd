@@ -1,254 +1,317 @@
 ---
-title: Statistical analysis examples
-subtitle: Anova, regression, principal components
-author:
-- name: Alfonso Garmendia
-  affiliation: Universitat Politècnica de València.
+title: PCA of crop yields
+subtitle: Data acquisition, analyses, and scientific methods in life sciences
+author: Jayant, Angel, Kato, Anton, Mari
 title-block-banner: true
 date: last-modified
 date-format: iso
 lang: en-US
-bibliography: biblio/biblio.bib
-cls: biblio/peerj.cls
-language:
-  title-block-published: "Last modified"
 echo: true
 code-fold: true
 toc: true
-toc-location: body
-toc-depth: 6
-toc-title: Table of contents
+toc-location: left
 format:
   html:
     embed-resources: true
-    self-contained-math: true
 knitr:
   opts_chunk:
-    fig.path: results/figures/06Stat_
+    fig.path: results/figures/PCA_
     message: false
     warning: false
-    results: markup
     dev: png
-    dev.args:
-      type: cairo
     dpi: 100
-
 ---
 
 ```{r setup, include=FALSE}
-#### libraries -------------------------
-library(dplyr)        # group_by tables
-library(tidyr)        # pivot_longer
-library(knitr)        # tables
-library(ggplot2)      # figures
-library(multcomp)     # posthoc letters
-library(multcompView) # posthoc letters
-library(GGally)       # Correlations
-library(ggrepel)    # avoid overlapping
-library(factoextra)   # plot PCA
-library(patchwork)    # combine plots
+library(dplyr)     # data tables
+library(tidyr)     # pivot_wider
+library(knitr)     # tables
+library(ggplot2)   # figures
+library(ggrepel)   # avoid overlapping labels
 
-```
-# Data
-```{r}
-dir()
-load("Data/Maincombineddata.Rdata")
-```
-```{r}
-yield <- pivot_wider(joindf, names_from = Item, values_from = hg.ha_yield, values_fn = mean)
-yield <- pivot_wider(joindf[2:5], names_from = Item, values_from = hg.ha_yield, values_fn = mean)
-yield[is.na(yield)] <- 0
-yield_1992 <- subset(yield, Year == 1992)
+options(knitr.kable.NA = "")                   # empty cells instead of NA in tables
+dir.create("results", showWarnings = FALSE)    # folder for saved figures and tables
 ```
 
+# Aim
 
-## Principal components
-```{r}
-# 1. Keep only the crop columns (numeric) and name the rows by country
-pca_data <- as.data.frame(yield_1992)
-rownames(pca_data) <- pca_data$Country
-pca_data <- pca_data[, c("Maize", "Potatoes", "Wheat")]
+The aim of this study is to use Principal Component Analysis (PCA) to explore patterns and relationships among crop yields across countries.
+We want to identify which crops show similar patterns of variation and to understand how much of the variance is explained by the principal components.
+We used the yields of five crops (Maize, Potatoes, Wheat, Rice, Soybeans) from the Kaggle and FAO data (1990 to 2013).
 
-# 2. PCA (scale = TRUE because crops have different yield ranges)
-pca_res <- prcomp(pca_data, scale. = TRUE)
+# Materials and methods
 
-# 3. Results
-summary(pca_res)
+## Data
 
-# 4. Plot
-biplot(pca_res)
+We made one row for each country and year, and one column for each crop. Repeated values were averaged.
+We applied a logarithmic transformation to crop yields to reduce differences in scale and potential skewness. Before PCA, the variables were centred and scaled so that each crop contributed on a comparable scale.
 
-# 1. Data
-pca_data <- as.data.frame(yield_1992)
-rownames(pca_data) <- pca_data$Country
-pca_data <- pca_data[, c("Maize", "Potatoes", "Wheat")]
+```{r load-data}
+load("Data/Maincombineddata.Rdata")   # gives the table "joindf"
 
-# 2. Log transform to reduce the outlier effect, then PCA
-pca_log <- log1p(pca_data)
-pca_res <- prcomp(pca_log, scale. = TRUE)
-summary(pca_res)
+crops_all  <- c("Maize", "Potatoes", "Wheat", "Rice, paddy", "Soybeans")
+crops_core <- c("Maize", "Potatoes")   # most countries have these two
+min_years  <- 10                       # minimum years of data
 
-# 3. Separate plots
-p1 <- fviz_eig(pca_res, addlabels = TRUE)                  # variance per component
-
-p2 <- fviz_pca_ind(pca_res, repel = TRUE,                  # countries only
-                   col.ind = "cos2",
-                   gradient.cols = c("grey70", "steelblue", "darkred"))
-
-p3 <- fviz_pca_var(pca_res, repel = TRUE,                  # crops only
-                   col.var = "contrib",
-                   gradient.cols = c("grey60", "darkred"))
-
-p4 <- fviz_pca_biplot(pca_res, repel = TRUE,               # both together
-                      col.var = "darkred", col.ind = "grey30")
-
-(p1 | p3) / (p2 | p4)
-
-
-
+yield <- joindf |>
+  filter(Item %in% crops_all, hg.ha_yield > 0) |>
+  group_by(Country, Year, Item) |>
+  summarise(y = log(mean(hg.ha_yield)), .groups = "drop") |>
+  pivot_wider(names_from = Item, values_from = y)
 ```
 
+## Statistical analysis
 
-```{r}
+We performed Principal Component Analysis (PCA) using the `prcomp` function in R, with centering and scaling of the crop yield variables.
 
-# Prepare the data
-iris_data <- iris[, 1:4]  # Only numeric variables
-iris_labels <- iris$Species
+We conducted two complementary analyses:
 
-# Perform PCA
-pca <- prcomp(iris_data, center = TRUE, scale. = TRUE)
-```
-To resume the differences between the three *Iris* species, we used a Principal Components Analysis (PCA) to reduce the number of variables. 
+- **A: Common PCA:** Maize and Potatoes were analysed together across all eligible countries. This allowed us to examine their patterns using the same PCA axes.
+- **B: Country-specific PCA:** A separate PCA was performed for each country using all eligible crops with sufficient data.
 
-PCA is very useful to reduce the number of variables when there is correlation between the variables. 
+Because the dataset contains missing values, the data were prepared separately for each PCA:
 
-The first principal component (horizontal axis) explains 
-`r round(summary(pca)$importance[2, 1] * 100, 2)` % of the total variance (see @fig-eigen). 
-This first axis copes with most of the information from petal length and width and sepal length (see @fig-var and @fig-biplot). 
+1. We selected crops with at least 10 years of available observations.
+2. We retained only years with complete observations for the selected crops.
+3. We excluded crops with zero variance, as they cannot be standardized.
 
-With these variables *Iris setosa* can be clearly separated from the other two species while *Iris versicolor* and *Iris virginica* overlap, which means that there are individuals that could be from one species or the other (see @fig-biplot). 
+The selected variables were then centred and scaled before performing PCA.
 
-```{r fig-eigen}
-#| fig-cap: Explained variance by Principal Components. 
+We examined the percentage of variance explained by each principal component, the crop loadings, and the distribution of yearly observations in the PCA plots.
 
-# Scree plot: variance explained
-fviz_eig(pca, addlabels = TRUE, barfill = "steelblue", barcolor = "black")
+PCA was used to explore patterns and relationships among crop yields. It does not establish causal relationships or distinguish crop associations from common temporal trends.
 
+The function `run_pca` does the data preparation (steps 1 to 3) and the PCA for one set of data.
+The sign of a principal component is arbitrary, so we set PC1 so that the sum of its loadings is positive.
+The arrows in the plots are the loadings, multiplied by a constant only to make them visible, so only their direction matters.
 
-```
+```{r functions}
+run_pca <- function(df, vars) {
+  vars <- vars[colSums(!is.na(df[vars])) >= min_years]       # 1. crops with enough years
+  d    <- na.omit(df[c("Country", "Year", vars)])            # 2. complete years only
+  if (nrow(d) < min_years) return(NULL)
+  vars <- vars[sapply(d[vars], sd) > 0]                      # 3. remove zero variance
+  if (length(vars) < 2) return(NULL)
 
-```{r fig-var}
-#| fig-cap: Variable contributions to Principal Components. 
+  pca <- prcomp(d[vars], center = TRUE, scale. = TRUE)
+  if (sum(pca$rotation[, 1]) < 0) {                          # sign of PC1 is arbitrary
+    pca$rotation[, 1] <- -pca$rotation[, 1]
+    pca$x[, 1]        <- -pca$x[, 1]
+  }
 
-fviz_pca_var(pca,
-  col.var = "contrib", 
-  gradient.cols = c(
-    "#00AFBB", "#E7B800", "#FC4E07"),
-  repel = TRUE)
+  scores   <- data.frame(Country = d$Country, Year = d$Year, PC1 = pca$x[, 1], PC2 = pca$x[, 2])
+  loadings <- data.frame(Crop = vars, PC1 = pca$rotation[, 1], PC2 = pca$rotation[, 2],
+                         row.names = NULL)
 
-```
+  # arrows = loadings made longer, so they fit the points (only for the plot)
+  k <- 0.8 * min(max(abs(scores$PC1)) / max(abs(loadings$PC1)),
+                 max(abs(scores$PC2)) / max(abs(loadings$PC2)))
 
-```{r fig-biplot}
-#| fig-cap: PCA Biplot of Iris Dataset. Samples colored by species. With variable loadings (arrows). For the first principal component (PC1) a density plot helps to see the species separation. 
-#| fig-heigth: 12
+  list(data     = d,
+       ve       = round(summary(pca)$importance[2, ] * 100, 1),   # % variance of each PC
+       scores   = scores,
+       loadings = loadings,
+       arrows   = transform(loadings, PC1 = PC1 * k, PC2 = PC2 * k),
+       same_sign = length(unique(sign(loadings$PC1))) == 1)      # all crops same sign on PC1
+}
 
-### Points data as df -----------
-pca_df <- as.data.frame(pca$x)
-pca_df$Species <- iris$Species
-
-species_shapes <- c(setosa = 16, versicolor = 17, virginica = 15)
-species_colors <- c(setosa = "#00AFBB", versicolor = "#E7B800", virginica = "#FC4E07")
-
-### Variables data -----
-loadings <- as.data.frame(
-  pca$rotation[, 1:2])
-loadings$varnames <- rownames(loadings)
-
-arrow_scale <- 3
-loadings <- loadings %>%
-  mutate(PC1 = PC1 * arrow_scale,
-         PC2 = PC2 * arrow_scale)
-
-### plot PCA -----
-p_pca <- ggplot() +
-  # Points layer with species aesthetics
-  geom_point(data = pca_df, 
-    aes(x = PC1, y = PC2, 
-      color = Species, 
-      shape = Species, 
-      fill = Species), 
-    size = 3, alpha = 0.8) +
-  
-  # Ellipses layer
-  stat_ellipse(data = pca_df, 
-    aes(x = PC1, y = PC2, 
-      group = Species, fill = Species), 
-    geom = "polygon", 
-    alpha = 0.2, color = NA) +
-
-  # Arrows layer 
-  geom_segment(data = loadings,
-    aes(x = 0, y = 0, 
-      xend = PC1, yend = PC2),
-    arrow = arrow(
-      length = unit(0.3, "cm")),
-    color = "darkgrey", linewidth = 1) +
-
-  # Labels for variables
-  geom_text_repel(data = loadings,
-    aes(x = PC1, y = PC2, 
-      label = varnames),
-    color = "black",
-    size = 5,
-    segment.color = "grey50",
-    segment.size = 0.5,
-    box.padding = 0.3) +
-
-  # Manual scales
-  scale_shape_manual(
-    values = species_shapes) +
-  scale_color_manual(
-    values = species_colors) +
-  scale_fill_manual(
-    values = species_colors) +
-
-  # Labels and theme
-  labs(
-    x = "",
-    y = paste0("PC2 (",
-      round(summary(pca)$importance[2, 2] *
-          100, 1), 
-      "% variance)")) +
-  theme_minimal() +
-  theme(
-    plot.title = element_text(
-      size = 16, face = "bold"),
-    legend.title = element_text(
-      face = "bold"),
-    legend.position = "top")
-
-### Density plot PC1 ----
-p_density <- ggplot(pca_df, 
-  aes(x = PC1, color = Species,
-    fill = Species)) +
-  geom_density(alpha = 0.5) +
-  scale_fill_manual(
-    values = species_colors) +
-  scale_color_manual(
-    values = species_colors) +
-  theme_minimal() +
-  theme(legend.position = "none",
-        axis.title.y = element_blank(),
-        axis.text.y = element_blank(),
-        axis.ticks.y = element_blank(),
-        plot.margin = margin(t = -10)) +
-  labs(
-    x = paste0("PC1 (", round(summary(pca)$importance[2, 1] * 100, 1), "% variance)"),
-    y = NULL)
-
-### Combined plot -----
-p_combined <- p_pca / p_density + plot_layout(heights = c(9, 3))
-
-p_combined
+plot_pca <- function(scores, arrows, free = FALSE) {
+  ggplot(scores, aes(PC1, PC2)) +
+    geom_hline(yintercept = 0, colour = "grey80") +
+    geom_vline(xintercept = 0, colour = "grey80") +
+    geom_point(aes(colour = Year), size = 2) +
+    geom_segment(data = arrows, aes(x = 0, y = 0, xend = PC1, yend = PC2),
+                 arrow = arrow(length = unit(0.2, "cm")),
+                 colour = "darkgrey", linewidth = 0.7, inherit.aes = FALSE) +
+    geom_text_repel(data = arrows, aes(PC1, PC2, label = Crop),
+                    size = 3, max.overlaps = Inf, inherit.aes = FALSE) +
+    scale_colour_viridis_c(option = "plasma", end = 0.9) +
+    facet_wrap(~ Label, ncol = 6, scales = if (free) "free" else "fixed") +
+    theme_minimal() +
+    theme(legend.position = "top", legend.key.width = unit(2, "cm"),
+          strip.text = element_text(size = 7, face = "bold"))
+}
 ```
 
+# Results
+
+## Data description
+
+Not every country grows every crop. The table shows the number of years with data for each crop (0 = the crop is missing).
+A crop needs at least `r min_years` years to be used in a country.
+
+```{r tbl-years}
+#| tbl-cap: Number of years with data for each crop and country.
+
+years_table <- yield |>
+  group_by(Country) |>
+  summarise(across(all_of(crops_all), ~ sum(!is.na(.x))))
+
+write.csv(years_table, "results/table_years_per_crop.csv", row.names = FALSE)
+kable(years_table)
+```
+
+## A: Common PCA
+
+Eligible countries are those with at least `r min_years` years in which both Maize and Potatoes have data.
+Before the PCA, each crop was standardized inside each country (mean 0, standard deviation 1), so differences in yield level between countries do not dominate the common axes.
+The number of years (n) is shown in the title of each panel, because countries with more years give more observations to the common PCA.
+
+```{r fig-pca-a}
+#| fig-cap: Common PCA of Maize and Potatoes. All countries have the same axes. Points are years (colour) and grey arrows are the crop loadings.
+#| fig-width: 14
+#| fig-height: 12
+
+data_a <- yield |>
+  select(Country, Year, all_of(crops_core)) |>
+  na.omit() |>
+  group_by(Country) |>
+  filter(n() >= min_years) |>
+  mutate(across(all_of(crops_core), ~ as.numeric(scale(.x)))) |>
+  ungroup()
+
+res_a <- run_pca(data_a, crops_core)
+
+scores_a <- res_a$scores |>
+  add_count(Country) |>
+  mutate(Label = paste0(Country, " (n = ", n, ")"))
+
+plot_a <- plot_pca(scores_a, res_a$arrows) +
+  labs(x = paste0("PC1 (", res_a$ve[1], "% variance)"),
+       y = paste0("PC2 (", res_a$ve[2], "% variance)"))
+
+plot_a
+ggsave("results/pca_A_common.png", plot_a, width = 14, height = 12, dpi = 300)
+```
+
+`r n_distinct(scores_a$Country)` countries were included in this analysis.
+PC1 explains `r res_a$ve[1]`% and PC2 explains `r res_a$ve[2]`% of the variance (with two crops they always add up to 100%).
+The loadings of Maize and Potatoes on PC1 have the `r ifelse(res_a$same_sign, "same", "opposite")` sign (@tbl-loadings-a).
+Loadings with the same sign mean that the two crops vary in the same direction along PC1, and loadings with opposite signs mean that they vary in opposite directions.
+The colour of the points shows the year, so we can see how the years are distributed along the axes. PCA alone cannot tell if this comes from a common temporal trend.
+
+```{r tbl-loadings-a}
+#| tbl-cap: Loadings of Maize and Potatoes in the common PCA.
+
+write.csv(res_a$loadings, "results/table_A_loadings.csv", row.names = FALSE)
+kable(res_a$loadings, digits = 2)
+```
+
+## B: Country-specific PCA
+
+Here each country uses all the crops that it has with sufficient data. Each country has its own axes, so the panels cannot be compared directly.
+The title of each panel shows the number of crops, the number of years with complete data, and the variance explained by PC1 and PC2.
+
+```{r fig-pca-b}
+#| fig-cap: Country-specific PCA using all eligible crops. Each panel has its own axes. Points are years (colour) and grey arrows are the crop loadings.
+#| fig-width: 14
+#| fig-height: 12
+
+res_b <- lapply(group_split(yield, Country), function(df) {
+  r <- run_pca(df, crops_all)
+  if (is.null(r)) return(NULL)
+  label <- paste0(r$data$Country[1], " (", nrow(r$loadings), " crops, ", nrow(r$data), " years)\n",
+                  "PC1 ", r$ve[1], "%, PC2 ", r$ve[2], "%")
+  r$scores$Label <- label
+  r$arrows$Label <- label
+  r
+})
+res_b <- Filter(Negate(is.null), res_b)
+
+scores_b <- bind_rows(lapply(res_b, `[[`, "scores"))
+arrows_b <- bind_rows(lapply(res_b, `[[`, "arrows"))
+
+plot_b <- plot_pca(scores_b, arrows_b, free = TRUE)
+
+plot_b
+ggsave("results/pca_B_per_country.png", plot_b, width = 14, height = 12, dpi = 300)
+```
+
+The table gives the information of each country: crops and years used, and the variance explained by PC1 and PC2.
+
+```{r tbl-info-b}
+#| tbl-cap: Crops, years and variance explained (%) in the country-specific PCA.
+
+info_b <- bind_rows(lapply(res_b, function(r) {
+  data.frame(Country = r$data$Country[1],
+             Crops = nrow(r$loadings),
+             Years = nrow(r$data),
+             `Crops used` = paste(r$loadings$Crop, collapse = ", "),
+             PC1 = r$ve[[1]], PC2 = r$ve[[2]],
+             same_sign = r$same_sign,
+             check.names = FALSE)
+}))
+
+info_table <- info_b |>
+  transmute(Country, Crops, Years, `Crops used`, `PC1 (%)` = PC1, `PC2 (%)` = PC2,
+            `Same sign on PC1` = ifelse(same_sign, "yes", "no"))
+
+write.csv(info_table, "results/table_B_country_info.csv", row.names = FALSE)
+kable(info_table)
+```
+
+The loadings of PC1 show which crops vary in the same direction in each country. An empty cell means that the crop was not used in that country.
+
+```{r tbl-loadings-b}
+#| tbl-cap: PC1 loadings of each crop in the country-specific PCA.
+
+loadings_b <- bind_rows(lapply(res_b, function(r) cbind(Country = r$data$Country[1], r$loadings))) |>
+  select(Country, Crop, PC1) |>
+  pivot_wider(names_from = Crop, values_from = PC1) |>
+  select(Country, any_of(crops_all))
+
+write.csv(loadings_b, "results/table_B_PC1_loadings.csv", row.names = FALSE)
+kable(loadings_b, digits = 2)
+```
+
+The variance explained by PC1 depends on the number of crops (with 2 crops it is always at least 50%), so we compare countries only with the same number of crops.
+
+```{r tbl-summary-b}
+#| tbl-cap: Summary of the country-specific PCA by number of crops.
+
+summary_b <- info_b |>
+  group_by(Crops) |>
+  summarise(Countries = n(),
+            `Median PC1 (%)` = median(PC1),
+            `Median PC2 (%)` = median(PC2),
+            `Countries with the same sign on PC1` = sum(same_sign))
+
+write.csv(summary_b, "results/table_B_summary.csv", row.names = FALSE)
+kable(summary_b)
+```
+
+`r nrow(info_b)` countries were included in this analysis.
+In `r sum(info_b$same_sign)` of them all the crops have loadings with the same sign on PC1, which means that the crops vary in the same direction along PC1 (@tbl-loadings-b).
+As in analysis A, the colour of the points only shows how the years are distributed; it does not show if a pattern is caused by a temporal trend.
+
+## Countries not included
+
+A PCA needs at least 2 crops with enough years, and at least `r min_years` years in which all these crops have data together.
+Analysis A needs at least `r min_years` years with both Maize and Potatoes.
+The table shows why a country is missing from A or B.
+
+```{r tbl-excluded}
+#| tbl-cap: Countries that are missing from analysis A or B.
+
+excluded <- bind_rows(lapply(group_split(yield, Country), function(df) {
+  ok <- crops_all[colSums(!is.na(df[crops_all])) >= min_years]
+  data.frame(Country = df$Country[1],
+             crops_enough = length(ok),
+             years_all    = if (length(ok) > 0) nrow(na.omit(df[ok])) else 0L,
+             years_core   = nrow(na.omit(df[crops_core])),
+             in_A = df$Country[1] %in% scores_a$Country,
+             in_B = df$Country[1] %in% scores_b$Country)
+})) |>
+  filter(!in_A | !in_B) |>
+  mutate(across(c(in_A, in_B), ~ ifelse(.x, "yes", "no")))
+
+write.csv(excluded, "results/table_excluded_countries.csv", row.names = FALSE)
+kable(excluded, col.names = c("Country", "Crops with enough years", "Years with all these crops",
+                              "Years with Maize and Potatoes", "In A", "In B"))
+```
+
+# Conclusion
+
+We used PCA to explore patterns among crop yields across countries.
+In the common PCA of Maize and Potatoes (`r n_distinct(scores_a$Country)` countries), PC1 explained `r res_a$ve[1]`% and PC2 explained `r res_a$ve[2]`% of the variance, and the two crops had loadings with the `r ifelse(res_a$same_sign, "same", "opposite")` sign on PC1.
+In the country-specific PCA (`r nrow(info_b)` countries), all crops had loadings with the same sign on PC1 in `r sum(info_b$same_sign)` countries, so in these countries the crops vary in the same direction along PC1.
