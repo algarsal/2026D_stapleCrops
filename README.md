@@ -13,7 +13,7 @@ Group members:
 | Mari Tchagiashvili    | [\@Maritchagi](https://github.com/Maritchagi)  |
 
 # Introduction. Why your project is interesting? and What is known already about it?  
-Our project aims on predicting staple crop yields in Asian countries considering climate variability, since Asia's crop production is notably high and climate change in general is a problematic topic for many reasons. Especially we chose to focus on Asian countries to see how developing countries are affected by given subject and consider the time factor as one of the variables as well. 
+Our project aims on predicting staple crop yields in Asian countries considering climate variability as well as socio-economic variables, since Asia's crop production is notably high and climate change in general is a problematic topic for many reasons. Especially we chose to focus on Asian countries to see how developing countries are affected by given subject and consider the time factor as one of the variables as well. 
 Until this point it's known that machine learning and coupled climate-crop models can capture complex, non-linear yield swings driven mainly by temperature and rainfall shifts, though forecast skill varies by season, region, and lead time.
 
 Citations include:
@@ -31,6 +31,10 @@ Objectives for correlation analysis:
 3) Check how the predictors relate to each other, to decide which belong in the later multiple regression;
 4) Compare whether the same predictors matter for all crops.
 
+Objective of PCA analyisis:
+The objective of this study is to use Principal Component Analysis (PCA) to explore patterns and relationships among crop yields across countries. We want to identify which crops show similar patterns of variation and to understand how much of the variance is explained by the principal components. We used the yields of five crops (Maize, Potatoes, Wheat, Rice, Soybeans) from the Kaggle and FAO data (1990 to
+2013).
+
 Objective of Linear models or Generalised Linear Models (GLMs): 
 to test if changes in the independent variables (such as temperature, pesticide use...) within one country are associated with change in crop yield
 
@@ -45,40 +49,6 @@ analyses.
 Objective of Data visualisation using maps:
 represent the dataset using choropleth data visualization techniques.
 
-### Aim
-
-The aim of this study is to explore and model staple crop yields using multivariate and statistical methods. The project has two parts:
-
-1. **PCA part:** use Principal Component Analysis (PCA) to explore patterns and relationships among crop yields across countries.
-2. **Modelling part:** build and evaluate predictive models of staple crop yield in Asia.
-
-### Part 1: Principal Component Analysis (PCA)
-
-We want to:
-
-- Identify which crops show similar patterns of variation across countries.
-- Understand how much of the total variance is explained by each principal component.
-
-We use the yields of five crops (**Maize, Potatoes, Wheat, Rice (paddy) and Soybeans**) from the Kaggle and FAO data (1990 to 2013).
-
-### Part 2: Yield Prediction in Asia
-
-Develop and evaluate predictive models of staple crop yield in Asia and perform an exploratory data analysis of crop yield and its relationship with:
-- Rainfall
-- Temperature
-- Pesticide use
-- GDP per capita
-- Life expectancy
-- Population
-
-### Main Analyses
-
-To reach these objectives we perform the following analyses:
-
-- Correlation analysis between variables
-- Multivariate analysis (including PCA)
-- Linear models or Generalised Linear Models (GLMs)
-- Analysis of changes and trends over time
 
 ### Hypotheses
 
@@ -111,15 +81,6 @@ H₁: Crop yields changed over time (slope ≠ 0). We expect an increase, in lin
 
 Hypotheses of Data visualisation using maps:
 No hypotheses, just working and plotting the raw data. diffeences in production and other variables among other countries.
-
-# Results. Figures and tables with captions and description of what do they mean. Never include citations in this part. This is only your work.
-
-For the PCA analysis you can see -> 2026D_stapleCrops / Analysis / PCA.qmd;
-For correlation analysis you can see ->  2026D_stapleCrops / Correlation analysis between variables.qmd;
-For  Linear models or Generalised Linear Models (GLMs) -> 2026D_stapleCrops/MLR_Analysis.qmd;
-For  Analysis of changes and trends over time -> 2026D_stapleCrops /changes_and _trends.qmd;
-For multivariate analysys -> 2026D_stapleCrops / Multivariate analysis.qmd;
-For Data visualisation using maps -> in progress. 
 
 ## Methods
 
@@ -184,6 +145,15 @@ The Kaggle data and the FAO/WDI data were merged by **Country** and **Year** int
 - Multivariate analysis using `joindf`
 - PCA using `yield`
 
+# Results. Figures and tables with captions and description of what do they mean. Never include citations in this part. This is only your work.
+
+For the PCA analysis you can see -> 2026D_stapleCrops / Analysis / PCA.qmd;
+For correlation analysis you can see ->  2026D_stapleCrops / Correlation analysis between variables.qmd;
+For  Linear models or Generalised Linear Models (GLMs) -> 2026D_stapleCrops/MLR_Analysis.qmd;
+For  Analysis of changes and trends over time -> 2026D_stapleCrops /changes_and _trends.qmd;
+For multivariate analysys -> 2026D_stapleCrops / Multivariate analysis.qmd;
+For Data visualisation using maps -> in progress. 
+
 ### 6. Reproducibility
 
 To repeat this work:
@@ -193,3 +163,6 @@ To repeat this work:
 3. Make sure `kaggle_cleaned_data.csv` and `FAO_WDI_ordered_data.csv` are in `Data/cleaned_data_staple_crops/`.
 4. Install the required R packages.
 5. Run the scripts in the order of Steps 4 to 7 to create `Maincombineddata.RData`, `joindf` and `yield`, and then run the analyses.
+
+# Discussion & conclusion 
+Due to the skewed data and missing values and outliers present in the data we are still in the process of discussion and making conclusions. 
