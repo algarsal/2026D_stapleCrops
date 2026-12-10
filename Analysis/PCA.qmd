@@ -31,12 +31,13 @@ library(ggrepel)   # avoid overlapping labels
 
 options(knitr.kable.NA = "")                   # empty cells instead of NA in tables
 dir.create("results", showWarnings = FALSE)    # folder for saved figures and tables
+dir.create("results/years", showWarnings = FALSE)
 ```
 
 # Aim
 
-The aim of this study is to use Principal Component Analysis (PCA) to explore patterns and relationships among crop yields across countries.
-We want to identify which crops show similar patterns of variation and to understand how much of the variance is explained by the principal components.
+The aim of this study is to use Principal Component Analysis (PCA) and k-means clustering to explore patterns in crop yields across countries.
+For each year we want to see which countries have similar yields across all crops, how the countries form groups, and which crops drive the differences between the groups.
 We used the yields of five crops (Maize, Potatoes, Wheat, Rice, Soybeans) from the Kaggle and FAO data (1990 to 2013).
 
 # Materials and methods
@@ -44,277 +45,255 @@ We used the yields of five crops (Maize, Potatoes, Wheat, Rice, Soybeans) from t
 ## Data
 
 We made one row for each country and year, and one column for each crop. Repeated values were averaged.
-We applied a logarithmic transformation to crop yields to reduce differences in scale and potential skewness. Before PCA, the variables were centred and scaled so that each crop contributed on a comparable scale.
+Yields were used in their original unit (hg/ha), without transformation.
+When a country had no data for a crop in a year, the yield was set to 0 instead of a missing value (NA), so that every country can be used in the analysis.
 
 ```{r load-data1}
 load("../Data/Maincombineddata.Rdata")   # gives the table "joindf"
 ```
 
-
 ```{r load-data}
-crops_all  <- c("Maize", "Potatoes", "Wheat", "Rice, paddy", "Soybeans")
-crops_core <- c("Maize", "Potatoes")   # most countries have these two
-min_years  <- 10                       # minimum years of data
+crops_all <- c("Maize", "Potatoes", "Wheat", "Rice, paddy", "Soybeans")
 
 yield <- joindf |>
-  filter(Item %in% crops_all, hg.ha_yield > 0) |>
+  filter(Item %in% crops_all) |>
   group_by(Country, Year, Item) |>
-  summarise(y = log(mean(hg.ha_yield)), .groups = "drop") |>
-  pivot_wider(names_from = Item, values_from = y)
+  summarise(y = mean(hg.ha_yield), .groups = "drop") |>
+  pivot_wider(names_from = Item, values_from = y, values_fill = 0) |>   # missing crop = 0
+  mutate(across(all_of(crops_all), ~ replace_na(.x, 0)))
 ```
 
 ## Statistical analysis
 
-We performed Principal Component Analysis (PCA) using the `prcomp` function in R, with centering and scaling of the crop yield variables.
+A separate analysis was done for each year (1990 to 2013). In each year:
 
-We conducted two complementary analyses:
+1. The observations are the **countries** and the variables are the **crops**. All countries with data in that year were used, and a crop without data has a yield of 0.
+2. The crop yields were centred and scaled within the year (mean 0, standard deviation 1), so that each crop has the same weight.
+3. PCA was done with `prcomp`. The sign of a principal component is arbitrary, so we set PC1 and PC2 so that the sum of their loadings is positive. With this choice, countries with a high PC1 score have high yields of most crops.
+4. k-means clustering with **3 groups** was done on the standardized yields of all crops (`kmeans`, 25 random starts, fixed seed). The groups were named *Low*, *Medium* and *High* from the mean standardized yield of their countries, so the names mean the same in every year.
+5. In each group, the **highest country** is the country with the highest mean standardized yield across all crops.
 
-- **A: Common PCA:** Maize and Potatoes were analysed together across all eligible countries. This allowed us to examine their patterns using the same PCA axes.
-- **B: Country-specific PCA:** A separate PCA was performed for each country using all eligible crops with sufficient data.
-
-Because the dataset contains missing values, the data were prepared separately for each PCA:
-
-1. We selected crops with at least 10 years of available observations.
-2. We retained only years with complete observations for the selected crops.
-3. We excluded crops with zero variance, as they cannot be standardized.
-
-The selected variables were then centred and scaled before performing PCA.
-
-We examined the percentage of variance explained by each principal component, the crop loadings, and the distribution of yearly observations in the PCA plots.
-
-PCA was used to explore patterns and relationships among crop yields. It does not establish causal relationships or distinguish crop associations from common temporal trends.
-
-The function `run_pca` does the data preparation (steps 1 to 3) and the PCA for one set of data.
-The sign of a principal component is arbitrary, so we set PC1 so that the sum of its loadings is positive.
-The arrows in the plots are the loadings, multiplied by a constant only to make them visible, so only their direction matters.
+Because missing crops are 0, a crop that a country does not grow gives a very low standardized value, so the groups also show which crops the countries grow, not only how high their yields are.
+The clusters were made with all crops, but the plots show only PC1 and PC2, so some points of different groups can be close in the plot.
+The arrows are the crop loadings, multiplied by a constant only to make them visible, so only their direction matters. A crop arrow that points towards a group means that the countries of this group have high yields of that crop.
+PCA and k-means are exploratory methods. They describe similarities between countries but do not explain the causes.
 
 ```{r functions}
-run_pca <- function(df, vars) {
-  vars <- vars[colSums(!is.na(df[vars])) >= min_years]       # 1. crops with enough years
-  d    <- na.omit(df[c("Country", "Year", vars)])            # 2. complete years only
-  if (nrow(d) < min_years) return(NULL)
-  vars <- vars[sapply(d[vars], sd) > 0]                      # 3. remove zero variance
+crops_k       <- crops_all                       # crops used in every year
+n_groups      <- 3
+group_names   <- c("Low", "Medium", "High")      # from lowest to highest yield
+group_cols    <- c(High = "#1b9e77", Medium = "#d95f02", Low = "#7570b3")
+min_countries <- 10                              # minimum countries in a year
+
+pca_year <- function(df) {
+  d <- as.data.frame(df[c("Country", "Year", crops_k)])            # all countries (missing = 0)
+  if (nrow(d) < min_countries) return(NULL)
+  vars <- crops_k[sapply(d[crops_k], sd) > 0]                       # remove zero variance
   if (length(vars) < 2) return(NULL)
 
-  pca <- prcomp(d[vars], center = TRUE, scale. = TRUE)
-  if (sum(pca$rotation[, 1]) < 0) {                          # sign of PC1 is arbitrary
-    pca$rotation[, 1] <- -pca$rotation[, 1]
-    pca$x[, 1]        <- -pca$x[, 1]
+  z   <- scale(d[vars])                                             # standardize within the year
+  pca <- prcomp(z)
+  rot <- pca$rotation
+  sc  <- pca$x
+  for (j in 1:2) if (sum(rot[, j]) < 0) {                           # sign is arbitrary
+    rot[, j] <- -rot[, j]
+    sc[, j]  <- -sc[, j]
   }
 
-  scores   <- data.frame(Country = d$Country, Year = d$Year, PC1 = pca$x[, 1], PC2 = pca$x[, 2])
-  loadings <- data.frame(Crop = vars, PC1 = pca$rotation[, 1], PC2 = pca$rotation[, 2],
-                         row.names = NULL)
+  set.seed(123)
+  km    <- kmeans(z, centers = n_groups, nstart = 25)
+  level <- rowMeans(z)                                              # mean standardized yield
+  rank_group <- rank(tapply(level, km$cluster, mean))               # 1 = lowest group
+  group <- factor(group_names[rank_group[km$cluster]], levels = rev(group_names))
+
+  ve    <- round(summary(pca)$importance[2, 1:2] * 100, 1)          # % variance of PC1, PC2
+  label <- paste0(d$Year[1], " (", nrow(d), " countries)\nPC1 ", ve[1], "%, PC2 ", ve[2], "%")
+
+  scores   <- data.frame(Year = d$Year[1], Label = label, Country = d$Country,
+                         PC1 = sc[, 1], PC2 = sc[, 2], Group = group, Level = level)
+  loadings <- data.frame(Year = d$Year[1], Label = label, Crop = vars,
+                         PC1 = rot[, 1], PC2 = rot[, 2], row.names = NULL)
 
   # arrows = loadings made longer, so they fit the points (only for the plot)
   k <- 0.8 * min(max(abs(scores$PC1)) / max(abs(loadings$PC1)),
                  max(abs(scores$PC2)) / max(abs(loadings$PC2)))
 
-  list(data     = d,
-       ve       = round(summary(pca)$importance[2, ] * 100, 1),   # % variance of each PC
-       scores   = scores,
+  list(scores   = scores,
        loadings = loadings,
        arrows   = transform(loadings, PC1 = PC1 * k, PC2 = PC2 * k),
-       same_sign = length(unique(sign(loadings$PC1))) == 1)      # all crops same sign on PC1
+       ve       = ve,
+       between  = round(100 * km$betweenss / km$totss, 1))          # % variance between groups
 }
 
-plot_pca <- function(scores, arrows, free = FALSE) {
-  ggplot(scores, aes(PC1, PC2)) +
-    geom_hline(yintercept = 0, colour = "grey80") +
-    geom_vline(xintercept = 0, colour = "grey80") +
-    geom_point(aes(colour = Year), size = 2) +
-    geom_segment(data = arrows, aes(x = 0, y = 0, xend = PC1, yend = PC2),
-                 arrow = arrow(length = unit(0.2, "cm")),
-                 colour = "darkgrey", linewidth = 0.7, inherit.aes = FALSE) +
-    geom_text_repel(data = arrows, aes(PC1, PC2, label = Crop),
-                    size = 3, max.overlaps = Inf, inherit.aes = FALSE) +
-    scale_colour_viridis_c(option = "plasma", end = 0.9) +
-    facet_wrap(~ Label, ncol = 6, scales = if (free) "free" else "fixed") +
-    theme_minimal() +
-    theme(legend.position = "top", legend.key.width = unit(2, "cm"),
-          strip.text = element_text(size = 7, face = "bold"))
-}
+res <- Filter(Negate(is.null), lapply(group_split(yield, Year), pca_year))
+
+scores <- bind_rows(lapply(res, `[[`, "scores"))
+arrows <- bind_rows(lapply(res, `[[`, "arrows"))
+top    <- scores |>                                                 # highest country of each group
+  group_by(Year, Group) |>
+  slice_max(Level, n = 1, with_ties = FALSE) |>
+  ungroup()
 ```
 
 # Results
 
 ## Data description
 
-Not every country grows every crop. The table shows the number of years with data for each crop (0 = the crop is missing).
-A crop needs at least `r min_years` years to be used in a country.
+Not every country grows every crop. The table shows the number of years with data (yield above 0) for each crop.
 
 ```{r tbl-years}
 #| tbl-cap: Number of years with data for each crop and country.
 
 years_table <- yield |>
   group_by(Country) |>
-  summarise(across(all_of(crops_all), ~ sum(!is.na(.x))))
+  summarise(across(all_of(crops_all), ~ sum(.x > 0)))
 
 write.csv(years_table, "results/table_years_per_crop.csv", row.names = FALSE)
 kable(years_table)
 ```
 
-## A: Common PCA
+All countries are used in each year. The table shows how many of them have data for all five crops, and how many have at least one crop set to 0.
 
-Eligible countries are those with at least `r min_years` years in which both Maize and Potatoes have data.
-Before the PCA, each crop was standardized inside each country (mean 0, standard deviation 1), so differences in yield level between countries do not dominate the common axes.
-The number of years (n) is shown in the title of each panel, because countries with more years give more observations to the common PCA.
+```{r tbl-countries-year}
+#| tbl-cap: Number of countries used in each year, and number of countries with all five crops or with missing crops (set to 0).
 
-```{r fig-pca-a}
-#| fig-cap: Common PCA of Maize and Potatoes. All countries have the same axes. Points are years (colour) and grey arrows are the crop loadings.
+countries_year <- yield |>
+  group_by(Year) |>
+  summarise(`Countries used` = n(),
+            `Countries with all crops` = sum(rowSums(pick(all_of(crops_k)) > 0) == length(crops_k)),
+            `Countries with missing crops (0)` = `Countries used` - `Countries with all crops`)
+
+write.csv(countries_year, "results/table_countries_per_year.csv", row.names = FALSE)
+kable(countries_year)
+```
+
+## PCA and k-means groups for each year
+
+Each panel is one year. The points are countries, coloured by their k-means group, and the grey arrows are the crop loadings.
+The name in each group is the highest country of that group. Each year has its own axes, so the positions cannot be compared directly between panels.
+
+```{r fig-pca-grid}
+#| fig-cap: PCA of crop yields for each year. Points are countries coloured by k-means group (3 groups), grey arrows are the crop loadings, and the labelled country is the highest country of each group.
 #| fig-width: 14
 #| fig-height: 12
 
-data_a <- yield |>
-  select(Country, Year, all_of(crops_core)) |>
-  na.omit() |>
-  group_by(Country) |>
-  filter(n() >= min_years) |>
-  mutate(across(all_of(crops_core), ~ as.numeric(scale(.x)))) |>
-  ungroup()
+plot_grid <- ggplot(scores, aes(PC1, PC2)) +
+  geom_hline(yintercept = 0, colour = "grey85") +
+  geom_vline(xintercept = 0, colour = "grey85") +
+  geom_point(aes(colour = Group), size = 1.8, alpha = 0.8) +
+  geom_segment(data = arrows, aes(x = 0, y = 0, xend = PC1, yend = PC2),
+               arrow = arrow(length = unit(0.15, "cm")), colour = "grey40",
+               linewidth = 0.5, inherit.aes = FALSE) +
+  geom_text_repel(data = arrows, aes(PC1, PC2, label = Crop), size = 2.2,
+                  colour = "grey30", max.overlaps = Inf, inherit.aes = FALSE) +
+  geom_text_repel(data = top, aes(label = Country, colour = Group), size = 2.3,
+                  fontface = "bold", max.overlaps = Inf, min.segment.length = 0,
+                  show.legend = FALSE) +
+  scale_colour_manual(values = group_cols, name = "k-means group (yield level)") +
+  facet_wrap(~ Label, ncol = 6, scales = "free") +
+  theme_minimal() +
+  theme(legend.position = "top",
+        strip.text = element_text(size = 7, face = "bold"))
 
-res_a <- run_pca(data_a, crops_core)
-
-scores_a <- res_a$scores |>
-  add_count(Country) |>
-  mutate(Label = paste0(Country, " (n = ", n, ")"))
-
-plot_a <- plot_pca(scores_a, res_a$arrows) +
-  labs(x = paste0("PC1 (", res_a$ve[1], "% variance)"),
-       y = paste0("PC2 (", res_a$ve[2], "% variance)"))
-
-plot_a
-ggsave("results/pca_A_common.png", plot_a, width = 14, height = 12, dpi = 300)
+plot_grid
+ggsave("results/pca_kmeans_all_years.png", plot_grid, width = 14, height = 12, dpi = 300)
 ```
 
-`r n_distinct(scores_a$Country)` countries were included in this analysis.
-PC1 explains `r res_a$ve[1]`% and PC2 explains `r res_a$ve[2]`% of the variance (with two crops they always add up to 100%).
-The loadings of Maize and Potatoes on PC1 have the `r ifelse(res_a$same_sign, "same", "opposite")` sign (@tbl-loadings-a).
-Loadings with the same sign mean that the two crops vary in the same direction along PC1, and loadings with opposite signs mean that they vary in opposite directions.
-The colour of the points shows the year, so we can see how the years are distributed along the axes. PCA alone cannot tell if this comes from a common temporal trend.
+The table shows which countries are in each group in each year. In each group the countries are ordered from the highest to the lowest mean yield, so the first country is the highest country of the group.
 
-```{r tbl-loadings-a}
-#| tbl-cap: Loadings of Maize and Potatoes in the common PCA.
+```{r tbl-groups}
+#| tbl-cap: Countries in each k-means group for each year (highest country first).
 
-write.csv(res_a$loadings, "results/table_A_loadings.csv", row.names = FALSE)
-kable(res_a$loadings, digits = 2)
+groups_table <- scores |>
+  arrange(Year, Group, desc(Level)) |>
+  group_by(Year, Group) |>
+  summarise(Countries = paste(Country, collapse = ", "), .groups = "drop") |>
+  pivot_wider(names_from = Group, values_from = Countries) |>
+  select(Year, any_of(rev(group_names)))
+
+write.csv(groups_table, "results/table_groups_per_year.csv", row.names = FALSE)
+kable(groups_table)
 ```
 
-## B: Country-specific PCA
+```{r tbl-info}
+#| tbl-cap: Number of countries, variance explained by PC1 and PC2 (%), and variance between the k-means groups (%) for each year.
 
-Here each country uses all the crops that it has with sufficient data. Each country has its own axes, so the panels cannot be compared directly.
-The title of each panel shows the number of crops, the number of years with complete data, and the variance explained by PC1 and PC2.
+info <- bind_rows(lapply(res, function(r) data.frame(
+  Year = r$scores$Year[1],
+  Countries = nrow(r$scores),
+  `PC1 (%)` = r$ve[[1]],
+  `PC2 (%)` = r$ve[[2]],
+  `Between groups (%)` = r$between,
+  check.names = FALSE)))
 
-```{r fig-pca-b}
-#| fig-cap: Country-specific PCA using all eligible crops. Each panel has its own axes. Points are years (colour) and grey arrows are the crop loadings.
-#| fig-width: 14
+write.csv(info, "results/table_pca_info_per_year.csv", row.names = FALSE)
+kable(info)
+```
+
+## Plot of each year
+
+Here each year has its own larger plot. The legend gives the countries of each group, with the highest country first.
+
+```{r plot-year-function}
+plot_year <- function(r) {
+  s   <- r$scores
+  top <- s |> group_by(Group) |> slice_max(Level, n = 1, with_ties = FALSE) |> ungroup()
+  leg <- s |>
+    arrange(Group, desc(Level)) |>
+    group_by(Group) |>
+    summarise(txt = paste0(Group[1], " (", n(), "): ",
+                           paste(strwrap(paste(Country, collapse = ", "), 80),
+                                 collapse = "\n")),
+              .groups = "drop")
+
+  ggplot(s, aes(PC1, PC2, colour = Group)) +
+    geom_hline(yintercept = 0, colour = "grey85") +
+    geom_vline(xintercept = 0, colour = "grey85") +
+    geom_point(size = 2.5) +
+    geom_segment(data = r$arrows, aes(x = 0, y = 0, xend = PC1, yend = PC2),
+                 arrow = arrow(length = unit(0.2, "cm")), colour = "grey30",
+                 linewidth = 0.7, inherit.aes = FALSE) +
+    geom_text_repel(data = r$arrows, aes(PC1, PC2, label = Crop), size = 3.2,
+                    fontface = "italic", colour = "grey20", inherit.aes = FALSE) +
+    # geom_text_repel(data = filter(s, !Country %in% top$Country), aes(label = Country),
+    #                 size = 2.5, max.overlaps = 15, show.legend = FALSE) +
+    geom_text_repel(data = s, aes(label = Country),
+                    size = 2.5, max.overlaps = 15, show.legend = FALSE) +
+    geom_label_repel(data = top, aes(label = Country), size = 3.2, fontface = "bold",
+                     min.segment.length = 0, show.legend = FALSE) +
+    scale_colour_manual(values = group_cols, breaks = as.character(leg$Group),
+                        labels = leg$txt, name = "k-means groups (highest country first)") +
+    labs(title = r$scores$Year[1],
+         x = paste0("PC1 (", r$ve[1], "% variance)"),
+         y = paste0("PC2 (", r$ve[2], "% variance)")) +
+    theme_minimal() +
+    theme(legend.position = "bottom", legend.direction = "vertical",
+          legend.text = element_text(size = 8), legend.key.height = unit(1, "cm"))
+}
+```
+
+::: {.panel-tabset}
+
+```{r fig-each-year}
+#| results: asis
+#| fig-width: 10
 #| fig-height: 12
 
-res_b <- lapply(group_split(yield, Country), function(df) {
-  r <- run_pca(df, crops_all)
-  if (is.null(r)) return(NULL)
-  label <- paste0(r$data$Country[1], " (", nrow(r$loadings), " crops, ", nrow(r$data), " years)\n",
-                  "PC1 ", r$ve[1], "%, PC2 ", r$ve[2], "%")
-  r$scores$Label <- label
-  r$arrows$Label <- label
-  r
-})
-res_b <- Filter(Negate(is.null), res_b)
-
-scores_b <- bind_rows(lapply(res_b, `[[`, "scores"))
-arrows_b <- bind_rows(lapply(res_b, `[[`, "arrows"))
-
-plot_b <- plot_pca(scores_b, arrows_b, free = TRUE)
-
-plot_b
-ggsave("results/pca_B_per_country.png", plot_b, width = 14, height = 12, dpi = 300)
+for (r in res) {
+  yr <- r$scores$Year[1]
+  p  <- plot_year(r)
+  cat("\n\n### ", yr, "\n\n", sep = "")
+  print(p)
+  ggsave(paste0("results/years/pca_kmeans_", yr, ".png"), p, width = 10, height = 12, dpi = 300)
+  cat("\n\n")
+}
 ```
 
-The table gives the information of each country: crops and years used, and the variance explained by PC1 and PC2.
-
-```{r tbl-info-b}
-#| tbl-cap: Crops, years and variance explained (%) in the country-specific PCA.
-
-info_b <- bind_rows(lapply(res_b, function(r) {
-  data.frame(Country = r$data$Country[1],
-             Crops = nrow(r$loadings),
-             Years = nrow(r$data),
-             `Crops used` = paste(r$loadings$Crop, collapse = ", "),
-             PC1 = r$ve[[1]], PC2 = r$ve[[2]],
-             same_sign = r$same_sign,
-             check.names = FALSE)
-}))
-
-info_table <- info_b |>
-  transmute(Country, Crops, Years, `Crops used`, `PC1 (%)` = PC1, `PC2 (%)` = PC2,
-            `Same sign on PC1` = ifelse(same_sign, "yes", "no"))
-
-write.csv(info_table, "results/table_B_country_info.csv", row.names = FALSE)
-kable(info_table)
-```
-
-The loadings of PC1 show which crops vary in the same direction in each country. An empty cell means that the crop was not used in that country.
-
-```{r tbl-loadings-b}
-#| tbl-cap: PC1 loadings of each crop in the country-specific PCA.
-
-loadings_b <- bind_rows(lapply(res_b, function(r) cbind(Country = r$data$Country[1], r$loadings))) |>
-  select(Country, Crop, PC1) |>
-  pivot_wider(names_from = Crop, values_from = PC1) |>
-  select(Country, any_of(crops_all))
-
-write.csv(loadings_b, "results/table_B_PC1_loadings.csv", row.names = FALSE)
-kable(loadings_b, digits = 2)
-```
-
-The variance explained by PC1 depends on the number of crops (with 2 crops it is always at least 50%), so we compare countries only with the same number of crops.
-
-```{r tbl-summary-b}
-#| tbl-cap: Summary of the country-specific PCA by number of crops.
-
-summary_b <- info_b |>
-  group_by(Crops) |>
-  summarise(Countries = n(),
-            `Median PC1 (%)` = median(PC1),
-            `Median PC2 (%)` = median(PC2),
-            `Countries with the same sign on PC1` = sum(same_sign))
-
-write.csv(summary_b, "results/table_B_summary.csv", row.names = FALSE)
-kable(summary_b)
-```
-
-`r nrow(info_b)` countries were included in this analysis.
-In `r sum(info_b$same_sign)` of them all the crops have loadings with the same sign on PC1, which means that the crops vary in the same direction along PC1 (@tbl-loadings-b).
-As in analysis A, the colour of the points only shows how the years are distributed; it does not show if a pattern is caused by a temporal trend.
-
-## Countries not included
-
-A PCA needs at least 2 crops with enough years, and at least `r min_years` years in which all these crops have data together.
-Analysis A needs at least `r min_years` years with both Maize and Potatoes.
-The table shows why a country is missing from A or B.
-
-```{r tbl-excluded}
-#| tbl-cap: Countries that are missing from analysis A or B.
-
-excluded <- bind_rows(lapply(group_split(yield, Country), function(df) {
-  ok <- crops_all[colSums(!is.na(df[crops_all])) >= min_years]
-  data.frame(Country = df$Country[1],
-             crops_enough = length(ok),
-             years_all    = if (length(ok) > 0) nrow(na.omit(df[ok])) else 0L,
-             years_core   = nrow(na.omit(df[crops_core])),
-             in_A = df$Country[1] %in% scores_a$Country,
-             in_B = df$Country[1] %in% scores_b$Country)
-})) |>
-  filter(!in_A | !in_B) |>
-  mutate(across(c(in_A, in_B), ~ ifelse(.x, "yes", "no")))
-
-write.csv(excluded, "results/table_excluded_countries.csv", row.names = FALSE)
-kable(excluded, col.names = c("Country", "Crops with enough years", "Years with all these crops",
-                              "Years with Maize and Potatoes", "In A", "In B"))
-```
+:::
 
 # Conclusion
 
-We used PCA to explore patterns among crop yields across countries.
-In the common PCA of Maize and Potatoes (`r n_distinct(scores_a$Country)` countries), PC1 explained `r res_a$ve[1]`% and PC2 explained `r res_a$ve[2]`% of the variance, and the two crops had loadings with the `r ifelse(res_a$same_sign, "same", "opposite")` sign on PC1.
-In the country-specific PCA (`r nrow(info_b)` countries), all crops had loadings with the same sign on PC1 in `r sum(info_b$same_sign)` countries, so in these countries the crops vary in the same direction along PC1.
+We used PCA and k-means clustering to explore crop yields across countries for each year from `r min(info$Year)` to `r max(info$Year)`, with the five crops together.
+The median variance explained was `r median(info[["PC1 (%)"]])`% for PC1 and `r median(info[["PC2 (%)"]])`% for PC2.
+The three k-means groups explained a median of `r median(info[["Between groups (%)"]])`% of the variance in the standardized yields.
+Because PC1 has positive loadings for most crops, the groups are ordered along PC1 from low-yield to high-yield countries, and the arrows show which crops separate the groups in each year.
