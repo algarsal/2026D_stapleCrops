@@ -1,0 +1,183 @@
+---
+title: "Multiple Linear Regression model"
+subtitle: Data acquisition, analyses, and scientific methods in life sciences
+author: Jayant, Angel, Kato, Anton, Mari
+title-block-banner: true
+date: last-modified
+date-format: iso
+lang: en-US
+echo: true
+code-fold: true
+toc: true
+toc-location: left
+format:
+  html:
+    embed-resources: true
+knitr:
+  opts_chunk:
+    fig.path: results_MLR/figures/MLR_
+    message: false
+    warning: false
+    dev: png
+    dpi: 100
+editor: 
+  markdown: 
+    wrap: sentence
+---
+
+# Changes and trends over time
+
+## Setup
+
+```{r}
+#| label: setup
+library(tidyverse)
+library(broom)
+
+# Load the combined dataset (object: joindf)
+load("Data/Maincombineddata.Rdata")
+
+# Predictors (independent variables) from joindf
+predictors <- c("average_rain_fall_mm_per_year", "pesticides_tonnes", "avg_temp",
+                "GDP_per_capita", "Population", "Life_expectancy")
+
+# All crops
+crops_all <- c("Maize", "Potatoes", "Wheat", "Rice, paddy", "Soybeans")
+
+# Wide format (one column per crop), used for correlations / regression
+df_mlr_nolog <- joindf |>
+  filter(Item %in% crops_all, hg.ha_yield > 0) |>
+  group_by(Country, Year, Item) |>
+  summarise(
+    y = mean(hg.ha_yield, na.rm = TRUE),
+    across(all_of(predictors), ~ mean(.x, na.rm = TRUE)),
+    .groups = "drop"
+  ) |>
+  group_by(Country, Year) |>
+  mutate(across(all_of(predictors), ~ mean(.x, na.rm = TRUE))) |>
+  ungroup() |>
+  pivot_wider(
+    id_cols = c(Country, Year, all_of(predictors)),
+    names_from = Item,
+    values_from = y
+  ) |>
+  group_by(Country) |>
+  filter(n() >= 5) |>
+  ungroup() |>
+  arrange(Country, Year)
+
+crops_list <- sort(intersect(names(df_mlr_nolog), crops_all))
+
+# Long format (one row per country x year x crop), used for the time trends
+df <- joindf |>
+  select(-any_of("X")) |>
+  filter(Item %in% crops_all, hg.ha_yield > 0) |>
+  rename(yield = hg.ha_yield,
+         rain  = average_rain_fall_mm_per_year,
+         pest  = pesticides_tonnes,
+         temp  = avg_temp,
+         gdp   = GDP_per_capita,
+         pop   = Population,
+         life  = Life_expectancy)
+```
+
+The data cover 17 Asian countries, 5 staple crops (maize, potatoes, rice paddy, soybeans, wheat) and the years 1990-2013.
+
+## Mean yield by crop over time
+
+```{r}
+#| label: yield-by-crop
+df |>
+  group_by(Item, Year) |>
+  summarise(yield = mean(yield), .groups = "drop") |>
+  ggplot(aes(Year, yield, colour = Item)) +
+  geom_line(linewidth = 1) +
+  labs(title = "Mean yield by crop, 1990-2013", y = "Yield (hg/ha)")
+```
+
+## Yield trend per country
+
+```{r}
+#| label: yield-by-country
+#| fig-height: 9
+#| fig-width: 10
+ggplot(df, aes(Year, yield, colour = Item)) +
+  stat_summary(fun = mean, geom = "line") +
+  facet_wrap(~Country, scales = "free_y") +
+  labs(y = "Yield (hg/ha)")
+```
+
+## Climate, pesticides and development over time
+
+```{r}
+#| label: covariates-over-time
+df |>
+  distinct(Country, Year, rain, pest, temp, gdp, pop, life) |>
+  group_by(Year) |>
+  summarise(across(c(rain, pest, temp, gdp, pop, life), mean)) |>
+  pivot_longer(-Year) |>
+  ggplot(aes(Year, value)) +
+  geom_line() +
+  geom_smooth(method = "lm", linetype = "dashed") +
+  facet_wrap(~name, scales = "free_y")
+```
+
+## Linear trend per crop
+
+The slope is the average change in yield (hg/ha) per year.
+
+```{r}
+#| label: trend-crop
+trend_crop <- df |>
+  group_by(Item) |>
+  group_modify(~ tidy(lm(yield ~ Year, data = .x))) |>
+  filter(term == "Year") |>
+  select(Item, slope = estimate, p.value)
+
+knitr::kable(trend_crop, digits = 3)
+```
+
+## Trend per country and crop
+
+```{r}
+#| label: trend-country-crop
+trend_cc <- df |>
+  group_by(Country, Item) |>
+  filter(n() >= 5) |>
+  group_modify(~ tidy(lm(yield ~ Year, data = .x))) |>
+  filter(term == "Year") |>
+  select(Country, Item, slope = estimate, p.value) |>
+  arrange(desc(slope))
+
+knitr::kable(head(trend_cc, 15), digits = 3)
+```
+
+## Percentage change between first and last year
+
+```{r}
+#| label: pct-change
+#| fig-height: 7
+df |>
+  group_by(Country, Item) |>
+  arrange(Year) |>
+  summarise(pct_change = (last(yield) / first(yield) - 1) * 100,
+            .groups = "drop") |>
+  ggplot(aes(reorder(Country, pct_change), pct_change, fill = Item)) +
+  geom_col(position = "dodge") +
+  coord_flip() +
+  labs(x = NULL, y = "Change in yield (%)")
+```
+
+## Yield and development, indexed to 1990 = 100
+
+```{r}
+#| label: indexed-trends
+df |>
+  group_by(Year) |>
+  summarise(yield = mean(yield), gdp = mean(gdp), life = mean(life)) |>
+  mutate(across(c(yield, gdp, life), ~ .x / first(.x) * 100)) |>
+  pivot_longer(-Year) |>
+  ggplot(aes(Year, value, colour = name)) +
+  geom_line(linewidth = 1) +
+  labs(y = "Index (1990 = 100)", colour = NULL)
+```

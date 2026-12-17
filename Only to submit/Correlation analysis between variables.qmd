@@ -1,0 +1,261 @@
+---
+title: Correlation analysis between variables
+subtitle: Data acquisition, analyses, and scientific methods in life sciences
+author: Jayant, Angel, Kato, Anton, Mari
+title-block-banner: true
+date: last-modified
+date-format: iso
+lang: en-US
+echo: true
+code-fold: true
+toc: true
+toc-location: left
+format:
+  html:
+    embed-resources: true
+knitr:
+  opts_chunk:
+    fig.path: results/figures/PCA_
+    message: false
+    warning: false
+    dev: png
+    dpi: 100
+---
+
+## Aim, objectives and hypotheses
+
+**Aim:** to explore how the yields of five crops (maize, potatoes, wheat, rice
+and soybeans) are associated with climate (rainfall, temperature), pesticide
+use and development indicators (GDP per capita, population, life expectancy).
+
+**Objectives:**
+
+1. Describe the variables and normalise them.
+2. Measure the direction and strength of the association between each
+   predictor and each crop yield.
+3. Check how the predictors are related to each other (collinearity), as a
+   basis for the later multiple regression.
+4. Compare whether the same predictors are important for all crops.
+
+**Hypotheses:** for every predictor–crop pair, H0: there is no association
+(rho = 0); H1: there is an association (rho != 0). Expected: yields are
+positively associated with GDP per capita, life expectancy and pesticide use;
+rainfall is positively associated with yields of rain-dependent crops;
+temperature and population have no clear expected effect.
+
+## Data preparation
+
+```{r}
+# libraries FIRST (arrange(), filter(), pivot_wider() etc. come from tidyverse)
+library(tidyverse)
+library(corrplot)   # only used for cor.mtest() (p-values)
+
+#1# Define predictors (independent variables) from joindf
+predictors <- c("average_rain_fall_mm_per_year", "pesticides_tonnes", "avg_temp",
+                "GDP_per_capita", "Population", "Life_expectancy")
+#2# open joindf into this document
+load("Data/Maincombineddata.Rdata")
+
+#3# all crops
+crops_all  <- c("Maize", "Potatoes", "Wheat", "Rice, paddy", "Soybeans")
+
+#4# clean joindf into df_mlr_nolog
+df_mlr_nolog <- joindf |>
+  filter(Item %in% crops_all, hg.ha_yield > 0) |>
+
+  group_by(Country, Year, Item) |>
+  summarise(
+    y = mean(hg.ha_yield, na.rm = TRUE),
+    across(all_of(predictors), ~ mean(.x, na.rm = TRUE)),
+    .groups = "drop"
+  ) |>
+
+  group_by(Country, Year) |>
+  mutate(across(all_of(predictors), ~ mean(.x, na.rm = TRUE))) |>
+  ungroup() |>
+
+  pivot_wider(
+    id_cols = c(Country, Year, all_of(predictors)),
+    names_from = Item,
+    values_from = y
+  ) |>
+
+  group_by(Country) |>
+  filter(n() >= 5) |>
+  ungroup() |>
+  arrange(Country, Year)
+
+crops_list <- sort(intersect(names(df_mlr_nolog), crops_all))
+```
+
+## 1. Setup
+
+```{r}
+out <- "results/correlationanalysis/"
+dir.create(out, recursive = TRUE, showWarnings = FALSE)
+
+vars <- c(predictors, crops_list)
+df <- df_mlr_nolog |> select(Country, Year, all_of(vars))
+
+# number of country-years and number of countries in the data
+nrow(df)
+n_distinct(df$Country)
+```
+
+## 2. Descriptive statistics and normality
+
+```{r}
+skew <- function(x) { x <- na.omit(x); mean((x - mean(x))^3) / (mean((x - mean(x))^2))^1.5 }
+
+desc <- data.frame(
+  n         = sapply(df[vars], function(x) sum(!is.na(x))),
+  mean      = sapply(df[vars], mean, na.rm = TRUE),
+  sd        = sapply(df[vars], sd, na.rm = TRUE),
+  median    = sapply(df[vars], median, na.rm = TRUE),
+  skewness  = sapply(df[vars], skew),
+  shapiro_p = sapply(df[vars], function(x) shapiro.test(na.omit(x))$p.value)
+)
+write.csv(round(desc, 3), paste0(out, "descriptive_statistics.csv"))
+round(desc, 3)
+```
+
+With this many observations the Shapiro-Wilk test rejects normality for almost
+any variable, so the histograms and the skewness values are used to judge the
+distributions.
+
+## 3. Normalisation
+
+Most variables (GDP, population, pesticides, yields) are right-skewed. To treat
+all variables in the same way, **all predictors and all crop yields are
+log-transformed** with `log1p` (log(x + 1), which also works for zeros).
+Standardising (z-scores) is not needed for correlation because r does not
+change with linear rescaling. The Spearman correlation is not affected by the
+log transformation because it is based on ranks.
+
+```{r}
+df_log <- df |> mutate(across(all_of(vars), log1p))
+
+# skewness before and after the transformation
+skew_table <- data.frame(before = sapply(df[vars], skew),
+                         after  = sapply(df_log[vars], skew)) |> round(2)
+write.csv(skew_table, paste0(out, "skewness_before_after.csv"))
+skew_table
+```
+
+```{r}
+#| fig-width: 11
+#| fig-height: 8
+hist_plot <- function(d, title) {
+  d |> pivot_longer(all_of(vars)) |>
+    ggplot(aes(value)) +
+    geom_histogram(bins = 30, fill = "grey70", colour = "white") +
+    facet_wrap(~ name, scales = "free") +
+    labs(title = title, x = NULL, y = "Count") +
+    theme_minimal()
+}
+
+p1 <- hist_plot(df, "Before transformation")
+p2 <- hist_plot(df_log, "After transformation (log1p)")
+ggsave(paste0(out, "histograms_before.png"), p1, width = 11, height = 8, dpi = 300, bg = "white")
+ggsave(paste0(out, "histograms_after.png"), p2, width = 11, height = 8, dpi = 300, bg = "white")
+p1
+p2
+```
+
+## 4. Correlation matrices
+
+Pearson (linear) is calculated on the log-transformed data and Spearman (rank
+based, robust to outliers) as a check. Missing values are handled pairwise
+because Rice and Soybeans are not available for all countries. P-values are
+adjusted for multiple testing with the Holm method and shown as stars:
+\* p < 0.05, \*\* p < 0.01, \*\*\* p < 0.001.
+
+```{r}
+#| fig-width: 10
+#| fig-height: 9
+dat <- df_log[vars]
+
+heatmap_stars <- function(r, p, title) {
+  d <- as.data.frame(as.table(r))
+  names(d) <- c("var1", "var2", "r")          # var1 = row, var2 = column
+  d$p <- as.vector(p)
+  d$stars <- ifelse(d$p < 0.001, "***",
+             ifelse(d$p < 0.01,  "**",
+             ifelse(d$p < 0.05,  "*", "")))
+  d$stars[is.na(d$stars)] <- ""
+  d$label <- ifelse(is.na(d$r), "", paste0(sprintf("%.2f", d$r), d$stars))
+  d <- d[as.integer(d$var1) > as.integer(d$var2), ]      # lower triangle only
+
+  ggplot(d, aes(var2, var1, fill = r)) +
+    geom_tile(colour = "white") +
+    geom_text(aes(label = label, colour = abs(r) > 0.6), size = 3) +
+    scale_colour_manual(values = c("FALSE" = "black", "TRUE" = "white"), guide = "none") +
+    scale_fill_gradient2(low = "#2166AC", mid = "white", high = "#B2182B",
+                         limits = c(-1, 1), name = "r") +
+    scale_y_discrete(limits = rev) +
+    labs(title = title, x = NULL, y = NULL,
+         caption = "* p<0.05, ** p<0.01, *** p<0.001 (Holm-adjusted)") +
+    theme_minimal() +
+    theme(axis.text.x = element_text(angle = 45, hjust = 1),
+          panel.grid = element_blank())
+}
+
+for (m in c("pearson", "spearman")) {
+  r <- cor(dat, use = "pairwise.complete.obs", method = m)
+  p <- cor.mtest(dat, method = m)$p
+  dimnames(p) <- dimnames(r)
+
+  # Holm adjustment over all pairs
+  p[upper.tri(p)] <- p.adjust(p[upper.tri(p)], method = "holm")
+  p[lower.tri(p)] <- t(p)[lower.tri(p)]
+
+  write.csv(round(r, 3), paste0(out, "correlation_", m, ".csv"))
+  write.csv(round(p, 4), paste0(out, "pvalues_holm_", m, ".csv"))
+
+  hm <- heatmap_stars(r, p, paste("Correlation matrix -", m))
+  ggsave(paste0(out, "heatmap_", m, ".png"), hm, width = 10, height = 9, dpi = 300, bg = "white")
+  print(hm)
+}
+```
+
+## 5. Predictors vs. crop yields
+
+```{r}
+r_pearson <- round(cor(dat[predictors], dat[crops_list], use = "pairwise.complete.obs"), 3)
+r_spearman <- round(cor(dat[predictors], dat[crops_list], use = "pairwise.complete.obs",
+                        method = "spearman"), 3)
+write.csv(r_pearson, paste0(out, "predictors_vs_crops_pearson.csv"))
+write.csv(r_spearman, paste0(out, "predictors_vs_crops_spearman.csv"))
+r_pearson
+r_spearman
+```
+
+```{r}
+#| fig-width: 16
+#| fig-height: 11
+p3 <- df_log |>
+  pivot_longer(all_of(crops_list), names_to = "crop", values_to = "yield") |>
+  pivot_longer(all_of(predictors), names_to = "predictor", values_to = "value") |>
+  ggplot(aes(value, yield)) +
+  geom_point(alpha = 0.4, size = 0.8) +
+  geom_smooth(method = "lm", formula = y ~ x, colour = "red") +
+  facet_grid(crop ~ predictor, scales = "free") +
+  labs(title = "Crop yield vs. predictors (all variables log1p-transformed)",
+       x = NULL, y = "log(yield + 1)") +
+  theme_minimal()
+ggsave(paste0(out, "scatterplots_crops_vs_predictors.png"), p3,
+       width = 16, height = 11, dpi = 300, bg = "white")
+p3
+```
+
+## 6. Limitations
+
+The data contain several years per country, so the observations are not fully
+independent and the p-values are probably too optimistic. Average rainfall is
+one value per country, so it only reflects differences between countries, not
+changes over time, and its correlations rest on the number of countries (see
+Section 1) and not on the number of rows. Because all variables are
+log-transformed, the associations describe proportional changes. GDP per
+capita and life expectancy are strongly correlated with each other, so they
+should not both be used in a multiple regression. Correlation does not show
+causation.
