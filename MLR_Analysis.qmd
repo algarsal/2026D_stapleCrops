@@ -55,49 +55,47 @@ Because crop yields (hg.ha_yield) and some of the predictors (pesticides_tonnes,
 
 Instead of running a simple pooled regression, we used two-way fixed effects models (fixest::feols) including **Country** and **Year** fixed effects for countries with at least five years o data per crop. This accounts for general differences between countries and global time trends. Since observations from the same country are not independent over time, we clustered the standard errors by country. To compare the effect sizes (β) across variables, all predictors and yields were standardized (M = 0, SD = 1) within each crop's sample, and p-values were corrected for multiple testing with the Benjamini–Hochberg method.
 
-```{r clean-joindf}
-#1 open joindf into this document
+```{r clean joindf without log}
+#1# Define predictors (independent variables) from joindf
+predictors <- c("average_rain_fall_mm_per_year", "pesticides_tonnes", "avg_temp",
+                "GDP_per_capita", "Population", "Life_expectancy")
+#2# open joindf into this document
 load("Data/Maincombineddata.Rdata") 
 
-#2 Define predictors (independent variables) from joindf
-predictors_raw <- c("average_rain_fall_mm_per_year", "pesticides_tonnes", "avg_temp","GDP_per_capita", "Population", "Life_expectancy")
-
-#3 all crops
+#3# all crops
 crops_all  <- c("Maize", "Potatoes", "Wheat", "Rice, paddy", "Soybeans")
 
-#4 clan joindf into df_mlr
+#4# clan joindf into df_mlr
 df_mlr <- joindf |>
   filter (Item %in% crops_all, hg.ha_yield > 0) |>
   
   group_by(Country, Year, Item) |>
   summarise(
-    y = log(mean(hg.ha_yield, na.rm = TRUE)),
-    across(all_of(predictors_raw), ~ mean(.x, na.rm = TRUE)),
+    y = mean(hg.ha_yield, na.rm = TRUE),
+    across(all_of(predictors), ~ mean(.x, na.rm = TRUE)),
     .groups = "drop"
   ) |>
   
   group_by(Country, Year) |>
-  mutate(across(all_of(predictors_raw), ~ mean(.x, na.rm = TRUE))) |>
+  mutate(across(all_of(predictors), ~ mean(.x, na.rm = TRUE))) |>
   ungroup() |>
   
   pivot_wider(
-    id_cols = c(Country, Year, all_of(predictors_raw)),
+    id_cols = c(Country, Year, all_of(predictors)),
     names_from = Item,
     values_from = y
   ) |>
-  mutate(
-    log_pesticides = log1p(pesticides_tonnes),
-   log_gdp        = ifelse(GDP_per_capita > 0, log(GDP_per_capita), NA_real_),
-     log_pop        = ifelse(Population > 0, log(Population), NA_real_)
-   ) |>
-   arrange(Country, Year)
-
-#5 Final predictors for TWFE model (rainfall excluded as constant within countries)
-predictors <- c("log_pesticides", "avg_temp", "log_gdp", "log_pop", "Life_expectancy")
+  
+  
+  group_by(Country) |>
+  filter(n() >= 5) |>
+  ungroup() |>
+  arrange(Country, Year)
 
 
 crops_list <- sort(intersect(names(df_mlr), crops_all))
 ```
+
 
 # Results
 
