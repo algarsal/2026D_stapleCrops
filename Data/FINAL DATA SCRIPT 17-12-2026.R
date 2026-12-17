@@ -1,32 +1,42 @@
 library(tidyverse)
-library(corrplot)   # for cor.mtest() later
 
-# Project data folder
-data_dir <- "~/2026D_stapleCrops/Data"
-
-load(file.path(data_dir, "Maincombineddata.Rdata"))   # loads joindf
+fao    <- read.csv("Data/cleaned_data_staple_crops/FAO_WDI_ordered_data.csv", sep = " ")
+kaggle <- read.csv("Data/cleaned_data_staple_crops/kaggle_cleaned_data.csv", sep = " ")
 
 predictors <- c("average_rain_fall_mm_per_year", "pesticides_tonnes", "avg_temp",
                 "GDP_per_capita", "Population", "Life_expectancy")
-crops_all  <- c("Maize", "Potatoes", "Wheat", "Rice, paddy", "Soybeans")
+kcal <- c(Maize = 372, Potatoes = 81, Wheat = 346, Rice = 386,
+          Soybeans = 421, Sugar_cane = 30)   # kcal per 100 g
+crops_list <- names(kcal)
 
-df_mlr_nolog <- joindf |>
-  filter(Item %in% crops_all, hg.ha_yield > 0) |>
-  # Same predictor values for all rows of a Country-Year (mean)
-  group_by(Country, Year) |>
-  mutate(across(all_of(predictors), ~ mean(.x, na.rm = TRUE))) |>
-  ungroup() |>
-  # One row per Country-Year, one column per crop
-  # Repeated yields are averaged, missing crops become 0
-  pivot_wider(id_cols = c(Country, Year, all_of(predictors)),
-              names_from = Item, values_from = hg.ha_yield,
-              values_fn = mean, values_fill = 0) |>
-  # Replace any remaining NA/NaN with 0
-  mutate(across(where(is.numeric), ~ replace(.x, is.na(.x), 0))) |>
+# Mean of repeated rows: one row per Country-Year
+avg <- function(df) summarise(df, across(where(is.numeric), ~ mean(.x, na.rm = TRUE)),
+                              .by = c(Country, Year))
+
+kg <- kaggle |> rename(Country = Area) |> select(Country, Year, any_of(predictors)) |> avg()
+
+fy <- fao |>
+  select(-matches("second")) |>
+  rename_with(~ .x |> str_replace(fixed("Maize_.corn."), "Maize") |>
+                str_replace("Soya_beans", "Soybeans") |> str_remove("_Yield$")) |>
+  avg()
+
+# Combine, NA/NaN to 0, add calories per hectare (10 = yield in kg/ha, 1 = hg/ha)
+stable_crop_final_data_17_12_2026 <- bind_rows(kg, fy) |>
+  avg() |>
+  mutate(across(where(is.numeric), ~ replace(.x, is.na(.x), 0)),
+         across(all_of(crops_list), ~ .x * kcal[[cur_column()]] * 10, .names = "{.col}_kcal"),
+         Total_kcal = rowSums(across(ends_with("_kcal")))) |>
   arrange(Country, Year)
 
-crops_list <- sort(intersect(names(df_mlr_nolog), crops_all))
+# Rows with weather data, for PCA and regression
+analysis_data <- filter(stable_crop_final_data_17_12_2026,
+                        average_rain_fall_mm_per_year > 0, avg_temp != 0)
 
-# Save the cleaned data in the Data folder
-save(df_mlr_nolog, crops_list, predictors,
-     file = file.path(data_dir, "stable_crop_final_data_17-12-2026.Rdata"))
+save(stable_crop_final_data_17_12_2026, analysis_data, crops_list, predictors,
+     file = "Data/stable_crop_final_data_17-12-2026.Rdata")
+write.csv(stable_crop_final_data_17_12_2026,
+          "Data/stable_crop_final_data_17-12-2026.csv", row.names = FALSE)
+
+dim(stable_crop_final_data_17_12_2026)   # expected: 519 rows, 27 columns
+dim(analysis_data)                       # expected: 383 rows
