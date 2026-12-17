@@ -1,0 +1,341 @@
+---
+title: Understanding the data
+subtitle: Data acquisition, analyses, and scientific methods in life sciences
+author: Jayant, Angel, Kato, Anton, Mari
+title-block-banner: true
+date: last-modified
+date-format: iso
+lang: en-US
+echo: true
+code-fold: true
+toc: true
+toc-location: left
+format:
+  html:
+    embed-resources: true
+knitr:
+  opts_chunk:
+    fig.path: results/figures/PCA_
+    message: false
+    warning: false
+    dev: png
+    dpi: 100
+---
+
+```{r setup}
+library(tidyverse)   # dplyr, tidyr, ggplot2, purrr
+library(moments)     # skewness, kurtosis
+library(corrplot)    # correlation plot
+
+# If a package is missing, run once in Console:
+# install.packages(c("tidyverse", "moments", "corrplot"))
+```
+
+# 0. Load and clean data
+
+```{r clean-joindf}
+#1 open joindf into this document
+load("Data/Maincombineddata.Rdata")
+
+#2 Define predictors (independent variables) from joindf
+predictors_raw <- c("average_rain_fall_mm_per_year", "pesticides_tonnes",
+                    "avg_temp", "GDP_per_capita", "Population", "Life_expectancy")
+
+#3 all crops
+crops_all <- c("Maize", "Potatoes", "Wheat", "Rice, paddy", "Soybeans")
+
+#4 clean joindf into df_mlr
+df_mlr <- joindf |>
+  filter(Item %in% crops_all, hg.ha_yield > 0) |>
+
+  group_by(Country, Year, Item) |>
+  summarise(
+    y = log(mean(hg.ha_yield, na.rm = TRUE)),
+    across(all_of(predictors_raw), ~ mean(.x, na.rm = TRUE)),
+    .groups = "drop"
+  ) |>
+
+  group_by(Country, Year) |>
+  mutate(across(all_of(predictors_raw), ~ mean(.x, na.rm = TRUE))) |>
+  ungroup() |>
+
+  pivot_wider(
+    id_cols = c(Country, Year, all_of(predictors_raw)),
+    names_from = Item,
+    values_from = y
+  ) |>
+  mutate(
+    log_pesticides = log1p(pesticides_tonnes),
+    log_gdp        = ifelse(GDP_per_capita > 0, log(GDP_per_capita), NA_real_),
+    log_pop        = ifelse(Population > 0, log(Population), NA_real_)
+  ) |>
+  arrange(Country, Year)
+
+#5 Final predictors for TWFE model (rainfall excluded as constant within countries)
+predictors <- c("log_pesticides", "avg_temp", "log_gdp", "log_pop", "Life_expectancy")
+
+crops_list <- sort(intersect(names(df_mlr), crops_all))
+```
+
+# 1. Basic structure: kitne rows/columns, kaunsa type
+
+```{r structure}
+dim(df_mlr)
+glimpse(df_mlr)
+```
+
+```{r first-rows}
+head(df_mlr, 10)
+```
+
+# 2. Panel structure: countries, years, balance
+
+```{r panel}
+n_distinct(df_mlr$Country)
+range(df_mlr$Year)
+
+obs_per_country <- df_mlr |> count(Country, name = "n_years")
+summary(obs_per_country$n_years)                   # balanced hai ya unbalanced?
+obs_per_country |> arrange(n_years) |> head(10)    # sabse kam data wale countries
+```
+
+```{r obs-per-year}
+df_mlr |> count(Year) |>
+  ggplot(aes(Year, n)) +
+  geom_col(fill = "steelblue") +
+  theme_minimal() +
+  labs(title = "Number of countries per year", y = "n countries")
+```
+
+# 3. Missing values
+
+```{r missing}
+miss <- df_mlr |>
+  summarise(across(everything(), ~ sum(is.na(.x)))) |>
+  pivot_longer(everything(), names_to = "variable", values_to = "n_missing") |>
+  mutate(pct_missing = round(100 * n_missing / nrow(df_mlr), 1)) |>
+  arrange(desc(n_missing))
+miss
+```
+
+# 4. Summary statistics + skewness + kurtosis
+
+```{r summary-stats}
+num_vars <- c(predictors_raw, "log_pesticides", "log_gdp", "log_pop", crops_list)
+num_vars <- intersect(num_vars, names(df_mlr))
+
+stats <- df_mlr |>
+  select(all_of(num_vars)) |>
+  pivot_longer(everything(), names_to = "variable", values_to = "value") |>
+  group_by(variable) |>
+  summarise(
+    n       = sum(!is.na(value)),
+    mean    = mean(value, na.rm = TRUE),
+    sd      = sd(value, na.rm = TRUE),
+    min     = min(value, na.rm = TRUE),
+    q25     = quantile(value, .25, na.rm = TRUE),
+    median  = median(value, na.rm = TRUE),
+    q75     = quantile(value, .75, na.rm = TRUE),
+    max     = max(value, na.rm = TRUE),
+    skew    = skewness(value, na.rm = TRUE),
+    kurt    = kurtosis(value, na.rm = TRUE),   # normal = 3
+    .groups = "drop"
+  ) |>
+  mutate(shape = case_when(
+    abs(skew) < 0.5            ~ "approx symmetric",
+    skew >= 0.5 & skew < 1     ~ "moderately right-skewed",
+    skew >= 1                  ~ "highly right-skewed",
+    skew <= -0.5 & skew > -1   ~ "moderately left-skewed",
+    TRUE                       ~ "highly left-skewed"
+  ))
+
+stats |> mutate(across(where(is.numeric), ~ round(.x, 2)))
+```
+
+# 5. Histograms: raw vs log
+
+```{r hist-raw-vs-log}
+comp <- c("pesticides_tonnes", "log_pesticides",
+          "GDP_per_capita", "log_gdp",
+          "Population", "log_pop")
+
+df_mlr |>
+  select(all_of(comp)) |>
+  pivot_longer(everything(), names_to = "variable", values_to = "value") |>
+  mutate(variable = factor(variable, levels = comp)) |>
+  ggplot(aes(value)) +
+  geom_histogram(bins = 40, fill = "steelblue", colour = "white", na.rm = TRUE) +
+  facet_wrap(~ variable, scales = "free", ncol = 2) +
+  theme_minimal() +
+  labs(title = "Raw vs log-transformed predictors")
+```
+
+```{r hist-others}
+others <- c("average_rain_fall_mm_per_year", "avg_temp", "Life_expectancy")
+
+df_mlr |>
+  select(all_of(others)) |>
+  pivot_longer(everything(), names_to = "variable", values_to = "value") |>
+  ggplot(aes(value)) +
+  geom_histogram(bins = 40, fill = "darkorange", colour = "white", na.rm = TRUE) +
+  facet_wrap(~ variable, scales = "free") +
+  theme_minimal() +
+  labs(title = "Other predictors")
+```
+
+# 6. Crop yield (log) distributions
+
+```{r hist-crops}
+df_mlr |>
+  select(all_of(crops_list)) |>
+  pivot_longer(everything(), names_to = "crop", values_to = "log_yield") |>
+  ggplot(aes(log_yield)) +
+  geom_histogram(bins = 40, fill = "seagreen", colour = "white", na.rm = TRUE) +
+  facet_wrap(~ crop, scales = "free") +
+  theme_minimal() +
+  labs(title = "log(yield) by crop")
+```
+
+# 7. Normality: QQ plots + Shapiro-Wilk
+
+```{r qq}
+df_mlr |>
+  select(all_of(c(predictors, crops_list))) |>
+  pivot_longer(everything(), names_to = "variable", values_to = "value") |>
+  filter(!is.na(value)) |>
+  ggplot(aes(sample = value)) +
+  stat_qq(size = 0.6) +
+  stat_qq_line(colour = "red") +
+  facet_wrap(~ variable, scales = "free") +
+  theme_minimal() +
+  labs(title = "QQ plots (red line = perfect normal)")
+```
+
+```{r shapiro}
+set.seed(1)
+shap <- map_dfr(c(predictors, crops_list), function(v) {
+  x <- na.omit(df_mlr[[v]])
+  if (length(x) > 5000) x <- sample(x, 5000)    # shapiro limit = 5000
+  st <- shapiro.test(x)
+  tibble(variable = v, W = unname(st$statistic), p_value = st$p.value)
+})
+shap
+# p < 0.05 => normal nahi. Bade sample me almost hamesha hoga, QQ plot zyada useful hai.
+```
+
+# 8. Outliers
+
+```{r boxplots}
+df_mlr |>
+  select(all_of(c(predictors, crops_list))) |>
+  pivot_longer(everything(), names_to = "variable", values_to = "value") |>
+  ggplot(aes(x = "", y = value)) +
+  geom_boxplot(fill = "lightblue", outlier.colour = "red", na.rm = TRUE) +
+  facet_wrap(~ variable, scales = "free") +
+  theme_minimal() +
+  labs(x = NULL, title = "Boxplots (red dots = IQR outliers)")
+```
+
+```{r outlier-table}
+outlier_tbl <- df_mlr |>
+  select(all_of(c(predictors, crops_list))) |>
+  pivot_longer(everything(), names_to = "variable", values_to = "value") |>
+  filter(!is.na(value)) |>
+  group_by(variable) |>
+  mutate(
+    q1 = quantile(value, .25),
+    q3 = quantile(value, .75),
+    iqr = q3 - q1,
+    is_iqr_out = value < q1 - 1.5 * iqr | value > q3 + 1.5 * iqr,
+    z = (value - mean(value)) / sd(value),
+    is_z_out = abs(z) > 3
+  ) |>
+  summarise(
+    n            = n(),
+    iqr_outliers = sum(is_iqr_out),
+    pct_iqr      = round(100 * mean(is_iqr_out), 1),
+    z3_outliers  = sum(is_z_out),
+    .groups = "drop"
+  )
+outlier_tbl
+```
+
+```{r outlier-countries}
+# Kaun se Country-Year extreme hain? (|z| > 3)
+extreme <- df_mlr |>
+  mutate(across(all_of(predictors), ~ as.numeric(scale(.x)), .names = "z_{.col}")) |>
+  select(Country, Year, starts_with("z_")) |>
+  pivot_longer(starts_with("z_"), names_to = "variable", values_to = "z") |>
+  filter(!is.na(z), abs(z) > 3) |>
+  arrange(desc(abs(z)))
+
+head(extreme, 20)
+extreme |> count(Country, sort = TRUE) |> head(10)
+```
+
+# 9. Correlation and multicollinearity
+
+```{r corr}
+cm <- cor(df_mlr[, predictors], use = "pairwise.complete.obs")
+round(cm, 2)
+corrplot(cm, method = "color", type = "upper",
+         addCoef.col = "black", number.cex = 0.7, tl.col = "black")
+```
+
+```{r vif}
+# VIF = 1/(1 - R^2). > 5-10 matlab collinearity problem
+vif_tbl <- map_dfr(predictors, function(v) {
+  f  <- reformulate(setdiff(predictors, v), response = v)
+  r2 <- summary(lm(f, data = df_mlr))$r.squared
+  tibble(variable = v, VIF = round(1 / (1 - r2), 2))
+})
+vif_tbl
+```
+
+```{r corr-with-yield}
+# Har crop ke saath predictors ka correlation
+cor(df_mlr[, c(predictors, crops_list)],
+    use = "pairwise.complete.obs")[predictors, crops_list] |>
+  round(2)
+```
+
+# 10. Within vs between variation (TWFE ke liye zaroori)
+
+```{r within-between}
+# pct_within bahut kam => country FE ke baad us variable ka coefficient identify nahi hoga
+var_decomp <- map_dfr(unique(c(predictors_raw, predictors)), function(v) {
+  d <- df_mlr |> select(Country, x = all_of(v)) |> filter(!is.na(x))
+  total  <- var(d$x)
+  within <- d |> group_by(Country) |> mutate(x = x - mean(x)) |> pull(x) |> var()
+  tibble(variable = v,
+         total_var  = total,
+         within_var = within,
+         pct_within = round(100 * within / total, 1))
+})
+var_decomp |> arrange(pct_within)
+```
+
+# 11. Time trends
+
+```{r trends}
+df_mlr |>
+  group_by(Year) |>
+  summarise(across(all_of(crops_list), ~ mean(.x, na.rm = TRUE))) |>
+  pivot_longer(-Year, names_to = "crop", values_to = "mean_log_yield") |>
+  ggplot(aes(Year, mean_log_yield, colour = crop)) +
+  geom_line(linewidth = 0.9) +
+  theme_minimal() +
+  labs(title = "Mean log(yield) over time", y = "mean log yield")
+```
+
+```{r predictor-trends}
+df_mlr |>
+  group_by(Year) |>
+  summarise(across(all_of(predictors), ~ mean(.x, na.rm = TRUE))) |>
+  pivot_longer(-Year, names_to = "variable", values_to = "mean") |>
+  ggplot(aes(Year, mean)) +
+  geom_line(colour = "steelblue") +
+  facet_wrap(~ variable, scales = "free_y") +
+  theme_minimal() +
+  labs(title = "Predictor means over time")
+```
