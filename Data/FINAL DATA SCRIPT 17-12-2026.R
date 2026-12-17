@@ -1,16 +1,12 @@
 library(tidyverse)
-library(corrplot)   # for cor.mtest() later
 
-# Project data folder
-data_dir <- "~/2026D_stapleCrops/Data"
-
-load(file.path(data_dir, "Maincombineddata.Rdata"))   # loads joindf
+load("Data/Maincombineddata.Rdata")   # loads joindf
 
 predictors <- c("average_rain_fall_mm_per_year", "pesticides_tonnes", "avg_temp",
                 "GDP_per_capita", "Population", "Life_expectancy")
 crops_all  <- c("Maize", "Potatoes", "Wheat", "Rice, paddy", "Soybeans")
 
-df_mlr_nolog <- joindf |>
+stable_crop_final_data_17_12_2026 <- joindf |>
   filter(Item %in% crops_all, hg.ha_yield > 0) |>
   # Same predictor values for all rows of a Country-Year (mean)
   group_by(Country, Year) |>
@@ -25,8 +21,10 @@ df_mlr_nolog <- joindf |>
   mutate(across(where(is.numeric), ~ replace(.x, is.na(.x), 0))) |>
   arrange(Country, Year)
 
-crops_list <- sort(intersect(names(df_mlr_nolog), crops_all))
+crops_list <- sort(intersect(names(stable_crop_final_data_17_12_2026), crops_all))
 
-# Save the cleaned data in the Data folder
-save(df_mlr_nolog, crops_list, predictors,
-     file = file.path(data_dir, "stable_crop_final_data_17-12-2026.Rdata"))
+# Save the cleaned data for analysis
+save(stable_crop_final_data_17_12_2026, crops_list, predictors,
+     file = "Data/stable_crop_final_data_17-12-2026.Rdata")
+load("Data/stable_crop_final_data_17-12-2026.Rdata")
+
