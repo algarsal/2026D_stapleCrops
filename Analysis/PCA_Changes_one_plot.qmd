@@ -49,18 +49,18 @@ dir.create("results/years", showWarnings = FALSE)
 
 
 ```{r load-data1}
-load("../Data/Maincombineddata.Rdata")   # gives the table "joindf"
+load("../Data/stable_crop_final_data_17-12-2026.Rdata")   # gives the table "analysis_data"
 ```
 
 ```{r load-data}
-crops_all <- c("Maize", "Potatoes", "Wheat", "Rice, paddy", "Soybeans")
+crops_all <- c("Maize_Production", "Potatoes_Production", "Wheat_Production",
+                     "Rice_Production", "Soybeans_Production", "Sugar_cane_Production")
 
-yield <- joindf |>
-  filter(Item %in% crops_all) |>
-  group_by(Country, Year, Item) |>
-  summarise(y = mean(hg.ha_yield), .groups = "drop") |>
-  pivot_wider(names_from = Item, values_from = y, values_fill = 0) |>   # missing crop = 0
-  mutate(across(all_of(crops_all), ~ replace_na(.x, 0)))
+production <- analysis_data |>
+    group_by(Country, Year) |>
+  summarise(across(all_of(crops_all), ~ mean(.x, na.rm = TRUE)), .groups = "drop") |>
+  mutate(across(all_of(crops_all), ~ replace_na(.x, 0)))   # missing crop = 0
+ 
 ```
 
 ## Statistical analysis
@@ -72,7 +72,7 @@ min_countries <- 10        # minimum countries in a year
 
 #
 # Keep all countries from years that have at least 10 countries
-all_data <- yield |>
+all_data <- production |>
   select(Country, Year, all_of(crops_k)) |>
   group_by(Year) |>
   filter(n() >= min_countries) |>
@@ -96,7 +96,7 @@ for (j in 1:2) if (sum(rot[, j]) < 0) {                             # sign is ar
 dom_crop    <- vars[max.col(z, ties.method = "first")]
 crop_levels <- paste0(vars, " countries")
 crop_group  <- factor(paste0(dom_crop, " countries"), levels = crop_levels)
-crop_cols   <- setNames(c("#66c2a5", "#fc8d62", "#8da0cb", "#e78ac3", "#a6d854")[seq_along(vars)],crop_levels)
+crop_cols   <- setNames(c("#66c2a5", "#fc8d62", "#8da0cb", "#e78ac3", "#a6d854", "#ffd92f")[seq_along(vars)],crop_levels)
 
 level <- rowMeans(z)                                           # mean standardized yield
 ve      <- round(summary(pca)$importance[2, 1:2] * 100, 1)# % variance of PC1, PC2
@@ -123,7 +123,7 @@ arrows <- transform(loadings, PC1 = PC1 * k, PC2 = PC2 * k)
 
 # Highest country of each group in each year
 top <- scores |>
-  group_by(Year, Group) |>
+  group_by(Year, Crop_Group) |>
   slice_max(Level, n = 1, with_ties = FALSE) |>
   ungroup()
 
@@ -138,7 +138,7 @@ top <- scores |>
 ```{r tbl-years}
 #| tbl-cap: Number of years with data for each crop and country.
 
-all_years_table <- yield |>
+all_years_table <- production |>
   group_by(Country) |>
   summarise(across(all_of(crops_all), ~ sum(.x > 0)))
 
@@ -150,7 +150,7 @@ kable(all_years_table)
 ```{r tbl-countries-y}
 #countires used per year
 
-countries_year <- yield |>
+countries_year <- production |>
   group_by(Year) |>
   summarise(`Countries used` = n(),
             `Countries with all crops` = sum(rowSums(pick(all_of(crops_k)) > 0) == length(crops_k)),
