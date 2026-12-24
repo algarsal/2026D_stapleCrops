@@ -1,0 +1,341 @@
+---
+title: PCA_Changes_one_plot
+subtitle: Data acquisition, analyses, and scientific methods in life sciences
+author: Jayant, Angel, Kato, Anton, Mari
+title-block-banner: true
+date: last-modified
+date-format: iso
+lang: en-US
+echo: true
+code-fold: true
+toc: true
+toc-location: left
+format:
+  html:
+    embed-resources: true
+knitr:
+  opts_chunk:
+    fig.path: results/figures/PCA_One_plot
+    message: false
+    warning: false
+    dev: png
+    dpi: 100
+---
+
+
+
+
+```{r}
+library(dplyr)     # data tables
+library(tidyr)     # pivot_wider
+library(knitr)     # tables
+library(ggplot2)   # figures
+library(ggrepel)   # avoid overlapping labels
+
+options(knitr.kable.NA = "")                   # empty cells instead of NA in tables
+dir.create("results", showWarnings = FALSE)    # folder for saved figures and tables
+dir.create("results/years", showWarnings = FALSE)
+```
+
+
+
+# Aim
+
+
+
+# Materials and methods
+
+## Data
+
+
+```{r load-data1}
+load("../Data/Maincombineddata.Rdata")   # gives the table "joindf"
+```
+
+```{r load-data}
+crops_all <- c("Maize", "Potatoes", "Wheat", "Rice, paddy", "Soybeans")
+
+yield <- joindf |>
+  filter(Item %in% crops_all) |>
+  group_by(Country, Year, Item) |>
+  summarise(y = mean(hg.ha_yield), .groups = "drop") |>
+  pivot_wider(names_from = Item, values_from = y, values_fill = 0) |>   # missing crop = 0
+  mutate(across(all_of(crops_all), ~ replace_na(.x, 0)))
+```
+
+## Statistical analysis
+
+
+```{r functions}
+crops_k <- crops_all             # crops used in every year
+min_countries <- 10        # minimum countries in a year
+
+#
+# Keep all countries from years that have at least 10 countries
+all_data <- yield |>
+  select(Country, Year, all_of(crops_k)) |>
+  group_by(Year) |>
+  filter(n() >= min_countries) |>
+  ungroup() |>
+  as.data.frame()
+
+vars <- crops_k[sapply(all_data[crops_k], sd) > 0] 
+
+
+z   <- scale(all_data[vars])                                        # standardize across all years
+pca <- prcomp(z)
+rot <- pca$rotation
+sc  <- pca$x
+for (j in 1:2) if (sum(rot[, j]) < 0) {                             # sign is arbitrary
+  rot[, j] <- -rot[, j]
+  sc[, j]  <- -sc[, j]
+}
+
+
+# Assign each country-year to its dominant crop (highest standardized yield)
+dom_crop    <- vars[max.col(z, ties.method = "first")]
+crop_levels <- paste0(vars, " countries")
+crop_group  <- factor(paste0(dom_crop, " countries"), levels = crop_levels)
+crop_cols   <- setNames(c("#66c2a5", "#fc8d62", "#8da0cb", "#e78ac3", "#a6d854")[seq_along(vars)],crop_levels)
+
+level <- rowMeans(z)                                           # mean standardized yield
+ve      <- round(summary(pca)$importance[2, 1:2] * 100, 1)# % variance of PC1, PC2
+
+
+# Build master scores table for all years
+scores <- all_data |>
+  group_by(Year) |>
+  mutate(Label = paste0(Year, " (", n(), " countries)")) |>
+  ungroup() |>
+   transmute(Year, Label, Country,
+   PC1 = sc[, 1], PC2 = sc[, 2], Crop_Group = crop_group, Level = level)
+
+  
+  
+# Build single fixed loadings and arrows table (identical for every year)
+loadings <- data.frame(Crop = vars, PC1 = rot[, 1], PC2 = rot[, 2], row.names = NULL)
+
+k <- 0.8 * min(max(abs(scores$PC1)) / max(abs(loadings$PC1)),
+               max(abs(scores$PC2)) / max(abs(loadings$PC2)))
+
+arrows <- transform(loadings, PC1 = PC1 * k, PC2 = PC2 * k)
+
+
+# Highest country of each group in each year
+top <- scores |>
+  group_by(Year, Group) |>
+  slice_max(Level, n = 1, with_ties = FALSE) |>
+  ungroup()
+
+```
+
+# Results
+
+## Data description
+
+
+
+```{r tbl-years}
+#| tbl-cap: Number of years with data for each crop and country.
+
+all_years_table <- yield |>
+  group_by(Country) |>
+  summarise(across(all_of(crops_all), ~ sum(.x > 0)))
+
+write.csv(all_years_table, "results/table_years_per_crop.csv", row.names = FALSE)
+kable(all_years_table)
+
+```
+
+```{r tbl-countries-y}
+#countires used per year
+
+countries_year <- yield |>
+  group_by(Year) |>
+  summarise(`Countries used` = n(),
+            `Countries with all crops` = sum(rowSums(pick(all_of(crops_k)) > 0) == length(crops_k)),
+            `Countries with missing crops (0)` = `Countries used` - `Countries with all crops`)
+
+write.csv(countries_year, "results/table_countries_per_year.csv", row.names = FALSE)
+kable(countries_year)
+```
+
+
+## PCA and k-means groups for each year
+
+
+
+```{r fig-pca-grid}
+#| fig-cap: PCA of crop yields for each year. Points are countries coloured by k-means group (3 groups), grey arrows are the crop loadings, and the labelled country is the highest country of each group.
+#| fig-width: 14
+#| fig-height: 12
+
+plot_grid <- ggplot(scores, aes(PC1, PC2)) +
+  geom_hline(yintercept = 0, colour = "grey85") +
+  geom_vline(xintercept = 0, colour = "grey85") +
+  geom_point(aes(colour = Crop_Group), size = 1.8, alpha = 0.8) +
+  geom_segment(data = arrows, aes(x = 0, y = 0, xend = PC1, yend = PC2),
+               arrow = arrow(length = unit(0.15, "cm")), colour = "grey40",
+               linewidth = 0.5, inherit.aes = FALSE) +
+  geom_text_repel(data = arrows, aes(PC1, PC2, label = Crop), size = 2.2,
+                  colour = "grey30", max.overlaps = Inf, inherit.aes = FALSE) +
+  geom_text_repel(data = top, aes(label = Country, colour = Crop_Group), size = 2.3,
+                  fontface = "bold", max.overlaps = Inf, min.segment.length = 0,
+                  show.legend = FALSE) +
+  scale_colour_manual(values = crop_cols, name = "Dominant crop group") +
+  facet_wrap(~ Label, ncol = 6, scales = "fixed") +
+  labs(subtitle = paste0("Global PCA: PC1 ", ve[1], "%, PC2 ", ve[2], "%")) +
+  theme_minimal() +
+  theme(legend.position = "top",
+        strip.text = element_text(size = 7, face = "bold"))
+
+plot_grid
+ggsave("results/pca_crop_groups_all_years.png", plot_grid, width = 14, height = 12, dpi = 300)
+
+```
+
+The table shows which countries are in each group in each year. In each group the countries are ordered from the highest to the lowest mean yield, so the first country is the highest country of the group.
+
+```{r tbl-groups}
+#| tbl-cap: Countries in each k-means group for each year (highest country first).
+
+groups_table <- scores |>
+  arrange(Year, Crop_Group, desc(Level)) |>
+  group_by(Year, Crop_Group) |>
+  summarise(Countries = paste(Country, collapse = ", "), .groups = "drop") |>
+  pivot_wider(names_from = Crop_Group, values_from = Countries) |>
+  select(Year, any_of(crop_levels))
+
+write.csv(groups_table, "results/table_crop_groups_per_year.csv", row.names = FALSE)
+kable(groups_table)
+
+
+```
+
+```{r tbl-info}
+#| tbl-cap: Number of countries, variance explained by PC1 and PC2 (%), and variance between the k-means groups (%) for each year.
+
+info <- scores |>
+  group_by(Year) |>
+  summarise(Countries = n(),
+            `PC1 (%)` = ve[1],
+            `PC2 (%)` = ve[2],
+            .groups = "drop")
+
+write.csv(info, "results/table_pca_info_per_year.csv", row.names = FALSE)
+kable(info)
+
+```
+
+## Plot of each year
+
+Here each year has its own larger plot with identical axes and crop arrows. The legend gives the countries of each group, with the highest country first.
+
+```{r plot-year-function}
+x_lim <- range(c(scores[["PC1"]], arrows[["PC1"]])) * 1.05
+y_lim <- range(c(scores[["PC2"]], arrows[["PC2"]])) * 1.05
+
+plot_year <- function(yr) {
+  s   <- scores |> filter(Year == yr)
+  top <- s |> group_by(Crop_Group) |> slice_max(Level, n = 1, with_ties = FALSE) |> ungroup()
+  leg <- s |>
+    arrange(Crop_Group, desc(Level)) |>
+    group_by(Crop_Group) |>
+    summarise(txt = paste0(Crop_Group[1], " (", n(), "): ",
+                           paste(strwrap(paste(Country, collapse = ", "), 80),
+                                 collapse = "\n")),
+              .groups = "drop")
+
+  ggplot(s, aes(PC1, PC2, colour = Crop_Group)) +
+    geom_hline(yintercept = 0, colour = "grey85") +
+    geom_vline(xintercept = 0, colour = "grey85") +
+    geom_point(size = 2.5) +
+    geom_segment(data = arrows, aes(x = 0, y = 0, xend = PC1, yend = PC2),
+                 arrow = arrow(length = unit(0.2, "cm")), colour = "grey30",
+                 linewidth = 0.7, inherit.aes = FALSE) +
+    geom_text_repel(data = arrows, aes(PC1, PC2, label = Crop), size = 3.2,
+                    fontface = "italic", colour = "grey20", inherit.aes = FALSE) +
+    geom_text_repel(data = s, aes(label = Country),
+                    size = 2.5, max.overlaps = 15, show.legend = FALSE) +
+    geom_label_repel(data = top, aes(label = Country), size = 3.2, fontface = "bold",
+                     min.segment.length = 0, show.legend = FALSE) +
+    scale_colour_manual(values = crop_cols, breaks = as.character(leg[["Crop_Group"]]),
+                        labels = leg[["txt"]], name = "Dominant crop groups") +
+    coord_cartesian(xlim = x_lim, ylim = y_lim) +
+    labs(title = yr,
+         x = paste0("PC1 (", ve[1], "% variance)"),
+         y = paste0("PC2 (", ve[2], "% variance)")) +
+    theme_minimal() +
+    theme(legend.position = "bottom", legend.direction = "vertical",
+          legend.text = element_text(size = 8), legend.key.height = unit(1, "cm"))
+}
+```
+
+::: {.panel-tabset}
+
+```{r fig-each-year}
+#| results: asis
+#| fig-width: 10
+#| fig-height: 12
+
+for (yr in sort(unique(scores[["Year"]]))) {
+  p <- plot_year(yr)
+  cat("\n\n### ", yr, "\n\n", sep = "")
+  print(p)
+  ggsave(paste0("results/years/pca_kmeans_", yr, ".png"), p, width = 10, height = 12, dpi = 300)
+  cat("\n\n")
+}
+```
+
+:::
+
+## Trajectory plot across all years
+
+Here all years are shown together in one single plot. Each line connects the points of one country over time (from the earliest to the latest year), showing how its crop yields shifted relative to the fixed crop arrows.
+
+```{r fig-trajectory-all-years}
+# 1. Assign each observation to its dominant crop (highest standardized yield)
+dom_crop <- vars[max.col(z, ties.method = "first")]
+scores[["Crop_Group"]] <- paste0(dom_crop, " countries")
+
+# 2. Sort chronologically for trajectory lines
+scores_sorted <- scores |>
+  arrange(Country, Year)
+
+latest <- scores_sorted |>
+  group_by(Country) |>
+  slice_max(Year, n = 1, with_ties = FALSE) |>
+  ungroup()
+
+# 3. Plot: Shaded spheres for crop groups + unique colors for each country's trajectory
+plot_all_years <- ggplot(scores_sorted, aes(PC1, PC2)) +
+  geom_hline(yintercept = 0, colour = "grey85") +
+  geom_vline(xintercept = 0, colour = "grey85") +
+  stat_ellipse(aes(fill = Crop_Group), geom = "polygon", alpha = 0.18, level = 0.80) +
+  geom_path(aes(group = Country, colour = Country), alpha = 0.65, linewidth = 0.7, show.legend = FALSE) +
+  geom_point(aes(colour = Country), size = 1.6, alpha = 0.85, show.legend = FALSE) +
+  geom_segment(data = arrows, aes(x = 0, y = 0, xend = PC1, yend = PC2),
+               arrow = arrow(length = unit(0.2, "cm")), colour = "grey20",
+               linewidth = 0.8, inherit.aes = FALSE) +
+  geom_text_repel(data = arrows, aes(PC1, PC2, label = Crop), size = 3.8,
+                  fontface = "bold", colour = "black", inherit.aes = FALSE) +
+  geom_text_repel(data = latest, aes(label = Country, colour = Country),
+                  size = 2.6, fontface = "bold", max.overlaps = 25, show.legend = FALSE) +
+  scale_fill_manual(values = crop_cols, name = "Dominant crop sphere (80% ellipse)") +
+  coord_cartesian(xlim = x_lim, ylim = y_lim) +
+  labs(title = paste0("Crop Yield Trajectories & Dominant Crop Zones (", min(scores[["Year"]]), "–", max(scores[["Year"]]), ")"),
+       x = paste0("PC1 (", ve[1], "% variance)"),
+       y = paste0("PC2 (", ve[2], "% variance)")) +
+  theme_minimal() +
+  theme(legend.position = "bottom")
+
+plot_all_years
+ggsave("results/pca_crop_spheres_trajectories.png", plot_all_years, width = 12, height = 12, dpi = 300)
+
+```
+
+# Conclusion
+
+
+
+
