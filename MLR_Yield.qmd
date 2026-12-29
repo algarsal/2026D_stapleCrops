@@ -1,0 +1,211 @@
+---
+title: MLR_Yield
+subtitle: Data acquisition, analyses, and scientific methods in life sciences
+author: Jayant, Angel, Kato, Anton, Mari
+title-block-banner: true
+date: last-modified
+date-format: iso
+lang: en-US
+echo: true
+code-fold: true
+toc: true
+toc-location: left
+format:
+  html:
+    embed-resources: true
+knitr:
+  opts_chunk:
+    fig.path: results_MLR/figures/MLR_Yield_
+    message: false
+    warning: false
+    dev: png
+    dpi: 100
+editor: 
+  markdown: 
+    wrap: sentence
+---
+
+```{r setup}
+#| include: false
+#install.packages("fixest")
+library(tidyverse)
+library(knitr)
+library(broom)
+library(fixest)
+library(car)
+dir.create("results_MLR/figures", recursive = TRUE, showWarnings = FALSE)
+
+```
+
+# Aim
+
+show how free variables (environemntal factors, socioeconomic factors) influence/effect (determine) the yield of a countrie (of a given crop).
+In different years and countires.
+# Materials & Methods
+
+## Data preparation
+
+Instead of running a simple pooled regression, we used two-way fixed effects models (fixest::feols) including **Country** and **Year** fixed effects for countries with at least five years o data per crop.
+This accounts for general differences between countries and global time trends.
+Since observations from the same country are not independent over time, we clustered the standard errors by country.
+To compare the effect sizes (β) across variables, all predictors and yields were standardized (M = 0, SD = 1) within each crop's sample, and p-values were corrected for multiple testing with the Benjamini–Hochberg method.
+
+```{r load-data}
+
+load("Data/stable_crop_final_data_17-12-2026.Rdata") #load updated file for MLR (includes data--> "stable_crop_final_data_17_12_2026")
+
+
+```
+
+```{r prepare_data}
+#define predictors (indep. variables) from 'stable_crop_final_data_17_12_2026'
+  predictors_mlr <- c("average_rain_fall_mm_per_year", 
+                      "pesticides_tonnes", 
+                      "avg_temp",
+                      "GDP_per_capita", 
+                      "Population", "Life_expectancy")
+
+#defines all crops we examine (yields)
+  crops_yield_all  <- c("Maize", 
+                         "Potatoes", 
+                         "Wheat", 
+                         "Rice", 
+                         "Soybeans", 
+                         "Sugar_cane")
+
+#creating data frame out of "stable_crop_final_data_17_12_2026", called "mlr_base"
+  mlr_base <- stable_crop_final_data_17_12_2026 |>
+  #ordered data by country, year and crop
+    group_by(Country, Year) |>
+    summarise(across(all_of(c(crops_yield_all, predictors)), ~ mean(.x, na.rm = TRUE)),.groups = "drop") 
+```
+
+# Results
+
+## Multiple Linear Regression individually per crop
+
+```{r mlr_analysis}
+#run individual MLRs for each crop (6 crops)
+  models_mlr <- lapply(crops_yield_all, function(crop_name) {
+#create temporary data frame (temp_mlr) 
+    temp_mlr <- mlr_base |>
+    select(Country, Year, y = all_of(crop_name), all_of(predictors)) |>
+    filter(y>0) |> drop_na() |> #only positive values (no cero or NA) will be kept
+    group_by(Country) |> filter(n() >= 5) |> #only countries with data of min. 5 years (per predictor)
+    ungroup() |>
+    mutate(across(c(y, all_of(predictors)), ~ as.numeric(scale(.x)))) #standardizing the variables (center always 0 and standard deviation 1)
+
+#formular for the MLR with fixed effect of 'Country' and 'Year'
+  f <- as.formula(paste("y ~", paste(predictors, collapse = " + "), "| Country + Year"))
+
+#running the MLR, with standard errors clustered by country (years grouped by individually per country)
+  feols(f, data = temp_mlr, cluster = ~Country)
+})
+
+#give the models their name (according to the crop)
+  names(models_mlr) <- crops_yield_all
+
+
+#table for the results, displaying standardized coefficients and p-values
+  coefs_mlr <- bind_rows(lapply(models_mlr, tidy), .id = "Crop") |> 
+    mutate(
+    `Adj. p-value (BH)` = p.adjust(p.value, method = "BH"),#avoiding false positive correlations 
+    Significant = ifelse(`Adj. p-value (BH)` < 0.05, "yes", "no") #setting significance (at 5%), if significant=yes if not=no
+  ) |>
+#sorting resulst    
+  select(
+    Crop, 
+    Predictor = term, 
+    `Beta (Estimate)` = estimate,
+    `Clustered SE` = std.error, 
+    `p-value` = p.value, 
+    `Adj. p-value (BH)`, 
+    Significant)
+  
+  
+  
+  
+#3 extract model fit (R^2)
+r2_mlr <- bind_rows(lapply(names(models_mlr), function(cname) {
+  m <- models_mlr[[cname]]
+  tibble(Crop = cname,
+         `R-squared` = r2(m, "r2"),
+         `Within R-squared` = r2(m, "wr2"),
+         Observations = nobs(m),
+         Countries = length(fixef(m)$Country) )}))
+
+ kable(coefs_mlr, digits = 3)
+ kable(r2_mlr, digits = 3)
+
+ 
+write.csv(coefs_mlr, "results_MLR/mlr_coefficients.csv", row.names = FALSE)
+write.csv(r2_mlr, "results_MLR/mlr_r2.csv", row.names = FALSE)
+
+
+
+```
+
+## Standardized Effects of the Predictors
+
+```{r fig-mlr}
+#| fig-cap: Standardized regression coefficients (Beta) with 95% confidence intervals across crops.
+#| fig-width: 12
+#| fig-height: 8
+
+ggplot(coefs_mlr, aes(x = `Beta (Estimate)`, y = Predictor, colour = Significant)) +
+  geom_vline(xintercept = 0, linetype = "dashed", colour = "grey50") + #creating a orientation line (evrything left is negative, everything right positve)
+  geom_pointrange(
+    aes(
+      xmin = `Beta (Estimate)` - 1.96 * `Clustered SE`,
+      xmax = `Beta (Estimate)` + 1.96 * `Clustered SE`#visualizing standard error in
+    ),
+    size = 0.6
+  ) +
+  facet_wrap(~ Crop, ncol = 3) +
+  scale_colour_manual(values = c("no" = "grey60", "yes" = "#D55E00")) +
+  theme_minimal() +
+  labs(x = "Standardized Effect Size (Beta)", y = NULL, colour = "FDR < 0.05")
+
+ggsave("results_MLR/plot_MLR_.png", width = 12, height = 8, dpi = 300)
+```
+
+### Model Diagnostics
+
+```{r diagnostics_mlr}
+# 1 preparing a data frame for the VIF check 
+vif_df <- mlr_base |> 
+  select(all_of(predictors)) |> 
+  drop_na()
+
+#calculating the variance influence factor values
+vif_vals <- car::vif(lm(rnorm(nrow(vif_df)) ~ ., data = vif_df))
+kable(tibble(Predictor = names(vif_vals), VIF = round(vif_vals, 3)))
+
+#predicted values (fitted) and predicted errors (residuals) in one data frame
+diagn_df <- bind_rows(lapply(names(models_mlr), function(cname) {
+  m <- models_mlr[[cname]]
+  tibble(Crop = cname, Fitted = fitted(m), Residuals = resid(m))
+}))
+
+#predictions vs. predicted errors
+ggplot(diagn_df, aes(x = Fitted, y = Residuals)) + #prediction on x and prediction errors on y
+  geom_point(alpha = 0.3, size = 1) +
+  geom_hline(yintercept = 0, linetype = "dashed", colour = "red") +
+  facet_wrap(~ Crop, scales = "free") +
+  theme_minimal()
+
+#checking for normal distribution of errors (Q-Q plot)
+ggplot(diagn_df, aes(sample = Residuals)) +
+  stat_qq(alpha = 0.3, size = 1) +
+  stat_qq_line(colour = "red") +
+  facet_wrap(~ Crop, scales = "free") +
+  theme_minimal()
+
+
+
+
+
+
+```
+
+# Conclusion

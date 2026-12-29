@@ -22,9 +22,6 @@ knitr:
     dpi: 100
 ---
 
-
-
-
 ```{r}
 library(dplyr)     # data tables
 library(tidyr)     # pivot_wider
@@ -37,25 +34,24 @@ dir.create("results", showWarnings = FALSE)    # folder for saved figures and ta
 dir.create("results/years", showWarnings = FALSE)
 ```
 
-
-
 # Aim
-
-
 
 # Materials and methods
 
 ## Data
 
-
-```{r load-data1}
+```{r load_data}
 load("../Data/stable_crop_final_data_17-12-2026.Rdata")   # gives the table "analysis_data"
 ```
 
-```{r load-data}
-crops_all <- c("Maize_Production", "Potatoes_Production", "Wheat_Production",
-                     "Rice_Production", "Soybeans_Production", "Sugar_cane_Production")
-
+```{r prepare_data}
+crops_all <- c("Maize_Production", 
+               "Potatoes_Production", 
+               "Wheat_Production",
+               "Rice_Production", 
+               "Soybeans_Production", 
+               "Sugar_cane_Production")
+#ordering data per country and year
 production <- analysis_data |>
     group_by(Country, Year) |>
   summarise(across(all_of(crops_all), ~ mean(.x, na.rm = TRUE)), .groups = "drop") |>
@@ -64,7 +60,6 @@ production <- analysis_data |>
 ```
 
 ## Statistical analysis
-
 
 ```{r functions}
 crops_k <- crops_all             # crops used in every year
@@ -133,8 +128,6 @@ top <- scores |>
 
 ## Data description
 
-
-
 ```{r tbl-years}
 #| tbl-cap: Number of years with data for each crop and country.
 
@@ -160,10 +153,7 @@ write.csv(countries_year, "results/table_countries_per_year.csv", row.names = FA
 kable(countries_year)
 ```
 
-
 ## PCA and k-means groups for each year
-
-
 
 ```{r fig-pca-grid}
 #| fig-cap: PCA of crop yields for each year. Points are countries coloured by k-means group (3 groups), grey arrows are the crop loadings, and the labelled country is the highest country of each group.
@@ -271,8 +261,7 @@ plot_year <- function(yr) {
 }
 ```
 
-::: {.panel-tabset}
-
+::: panel-tabset
 ```{r fig-each-year}
 #| results: asis
 #| fig-width: 10
@@ -286,7 +275,6 @@ for (yr in sort(unique(scores[["Year"]]))) {
   cat("\n\n")
 }
 ```
-
 :::
 
 ## Trajectory plot across all years
@@ -335,7 +323,3 @@ ggsave("results/pca_crop_spheres_trajectories.png", plot_all_years, width = 12, 
 ```
 
 # Conclusion
-
-
-
-
