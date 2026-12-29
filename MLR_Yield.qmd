@@ -63,7 +63,8 @@ load("Data/stable_crop_final_data_17-12-2026.Rdata") #load updated file for MLR 
                       "pesticides_tonnes", 
                       "avg_temp",
                       "GDP_per_capita", 
-                      "Population", "Life_expectancy")
+                      "Population", 
+                      "Life_expectancy")
 
 #defines all crops we examine (yields)
   crops_yield_all  <- c("Maize", 
