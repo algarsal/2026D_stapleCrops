@@ -31,7 +31,7 @@
 
 # Rows with weather data, for PCA and regression
 #analysis_data <- filter(stable_crop_final_data_17_12_2026,
-                        average_rain_fall_mm_per_year > 0, avg_temp != 0)
+#                        average_rain_fall_mm_per_year > 0, avg_temp != 0)
 
 #save(stable_crop_final_data_17_12_2026, analysis_data, crops_list, predictors,
 #     file = "Data/stable_crop_final_data_17-12-2026.Rdata")
