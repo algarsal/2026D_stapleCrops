@@ -4,7 +4,7 @@
 #kaggle <- read.csv("Data/cleaned_data_staple_crops/kaggle_cleaned_data.csv", sep = " ")
 
 #predictors <- c("average_rain_fall_mm_per_year", "pesticides_tonnes", "avg_temp",
-                "GDP_per_capita", "Population", "Life_expectancy")
+#                "GDP_per_capita", "Population", "Life_expectancy")
 #kcal <- c(Maize = 372, Potatoes = 81, Wheat = 346, Rice = 386,
  #         Soybeans = 421, Sugar_cane = 30)   # kcal per 100 g
 #crops_list <- names(kcal)
