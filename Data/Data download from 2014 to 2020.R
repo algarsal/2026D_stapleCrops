@@ -84,3 +84,42 @@ write.csv(pesticides_asia, "Data/pesticides_asia_2003_2014-2020.csv", row.names 
 print(dim(pesticides_asia))              # expected: 136 rows, 3 columns
 print(colSums(is.na(pesticides_asia)))   # ideally all 0
 print(head(pesticides_asia, 10))
+
+##########################
+library(dplyr)
+path <- "Data/stable_crop_final_data_17-12-2026.Rdata"
+
+# 1. purani file ka backup (dobara chalane par overwrite nahi hoga)
+file.copy(path, "Data/stable_crop_final_data_17-12-2026_OLD.Rdata", overwrite = FALSE)
+
+# 2. merged file load karo aur pesticides ek hi source se lo
+load("Data/stable_crop_final_data_merged.Rdata")
+src <- read.csv("https://ourworldindata.org/grapher/pesticide-use-tonnes.csv?v=1&csvType=full&useColumnShortNames=false")
+new <- data.frame(Country = src$Entity, Year = src$Year, pesticides_tonnes = src$Pesticide.use)
+stable_crop_final_data_17_12_2026 <- rows_update(stable_crop_final_data_17_12_2026, new,
+                                                 by = c("Country","Year"), unmatched = "ignore")
+analysis_data <- filter(stable_crop_final_data_17_12_2026,
+                        average_rain_fall_mm_per_year > 0, avg_temp != 0)
+
+# 3. usi naam se save
+save(stable_crop_final_data_17_12_2026, analysis_data, crops_list, predictors, file = path)
+
+# 4. check
+load(path)
+df <- stable_crop_final_data_17_12_2026
+print(dim(df))                          # 519  27
+print(colSums(df[predictors] == 0))     # sab 0
+print(round(tapply(df$pesticides_tonnes, df$Country, max)))
+
+#############
+
+library(dplyr)
+src <- read.csv("https://ourworldindata.org/grapher/pesticide-use-tonnes.csv?v=1&csvType=full&useColumnShortNames=false")
+print(names(src))
+col <- setdiff(names(src)[sapply(src, is.numeric)], "Year")[1]
+new <- data.frame(Country = src$Entity, Year = src$Year, pesticides_tonnes = src[[col]])
+
+print(anti_join(df, new, by = c("Country","Year"))[c("Country","Year")])  # jo match nahi hue
+df <- rows_update(df, new, by = c("Country","Year"), unmatched = "ignore")
+
+print(round(tapply(df$pesticides_tonnes, list(df$Country, df$Year >= 2014), mean)))
