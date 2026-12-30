@@ -123,3 +123,57 @@ print(anti_join(df, new, by = c("Country","Year"))[c("Country","Year")])  # jo m
 df <- rows_update(df, new, by = c("Country","Year"), unmatched = "ignore")
 
 print(round(tapply(df$pesticides_tonnes, list(df$Country, df$Year >= 2014), mean)))
+
+
+
+###############
+library(dplyr); library(jsonlite)
+path <- "Data/stable_crop_final_data_17-12-2026.Rdata"
+file.copy(path, "Data/stable_crop_final_data_before_GDP.Rdata", overwrite = FALSE)
+load(path)
+
+iso <- c(Armenia="ARM", Azerbaijan="AZE", Bangladesh="BGD", India="IND", Indonesia="IDN", Iraq="IRQ",
+         Japan="JPN", Kazakhstan="KAZ", Lebanon="LBN", Malaysia="MYS", Nepal="NPL", Pakistan="PAK",
+         Qatar="QAT", `Saudi Arabia`="SAU", `Sri Lanka`="LKA", Tajikistan="TJK", Thailand="THA")
+url <- paste0("https://api.worldbank.org/v2/country/", paste(iso, collapse = ";"),
+              "/indicator/NY.GDP.PCAP.KD?format=json&date=1990:2020&per_page=1000")
+w <- fromJSON(url)[[2]]
+new <- data.frame(Country = names(iso)[match(w$countryiso3code, iso)],
+                  Year = as.numeric(w$date), GDP_per_capita = w$value)
+
+full <- rows_update(stable_crop_final_data_17_12_2026, new, by = c("Country","Year"), unmatched = "ignore")
+print(full[full$Country == "Iraq" & full$Year <= 2005, c("Year","GDP_per_capita")])
+miss <- full[is.na(full$GDP_per_capita), c("Country","Year")]
+print(miss)
+
+if (nrow(miss) == 0) {   # koi value missing ho to save nahi hoga
+  stable_crop_final_data_17_12_2026 <- full
+  analysis_data <- full
+  save(stable_crop_final_data_17_12_2026, analysis_data, crops_list, predictors, file = path)
+  cat("SAVED\n")
+}
+
+
+
+##################
+library(dplyr)
+load("Data/stable_crop_final_data_17-12-2026.Rdata")
+df <- stable_crop_final_data_17_12_2026 |> arrange(Country, Year)
+
+print(dim(df))
+print(all.equal(df, arrange(analysis_data, Country, Year), check.attributes = FALSE))
+cat("duplicates:", sum(duplicated(df[c("Country","Year")])), "| NA:", sum(is.na(df)), "\n")
+print(sapply(df[predictors], function(v) signif(range(v), 4)))     # min, max
+print(sapply(crops_list, function(cr) sum((df[[cr]] > 0) != (df[[paste0(cr, "_Production")]] > 0))))
+
+# GDP mein ek saal mein 25% se zyada badlav
+print(as.data.frame(df |> group_by(Country) |> mutate(chg = GDP_per_capita / lag(GDP_per_capita) - 1) |>
+                      ungroup() |> filter(abs(chg) > 0.25) |> select(Country, Year, GDP_per_capita, chg)))
+
+print(file.exists(c("Data/stable_crop_final_data_17-12-2026_OLD.Rdata",
+                    "Data/stable_crop_final_data_before_GDP.Rdata")))
+
+
+
+
+
