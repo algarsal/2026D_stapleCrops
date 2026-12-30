@@ -76,7 +76,10 @@ load("Data/stable_crop_final_data_17-12-2026.Rdata") #load updated file for MLR 
 
 #creating data frame out of "stable_crop_final_data_17_12_2026", called "mlr_base"
   mlr_base <- stable_crop_final_data_17_12_2026 |>
-  #ordered data by country, year and crop
+  #converting all ceros to NA (to avoid false results)
+  mutate(across(all_of(c(crops_yield_all, predictors_mlr)),
+              ~ na_if(.x, 0))) |>
+    #ordered data by country, year and crop
     group_by(Country, Year) |>
     summarise(across(all_of(c(crops_yield_all, predictors)), ~ mean(.x, na.rm = TRUE)),.groups = "drop") 
 ```
