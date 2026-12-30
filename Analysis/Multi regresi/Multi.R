@@ -207,3 +207,33 @@ for (crop in crops_list) {
   i <- which.max(abs(resid(m)))
   cat(crop, "|", d$Country[i], d$Year[i], "| yield:", d$yield[i], "\n")
 }
+#################3
+library(sandwich); library(lmtest)
+load("Data/stable_crop_final_data_17-12-2026.Rdata"); df <- analysis_data
+
+vars <- c("avg_temp", "log(pesticides_tonnes)", "log(GDP_per_capita)",
+          "log(Population)", "Life_expectancy")
+out <- list()
+
+for (crop in crops_list) {
+  # keep grown crops, production >= 1000, countries with 10+ years
+  d <- df[df[[crop]] > 0 & df[[paste0(crop, "_Production")]] >= 1000, ]
+  d <- d[ave(d$Year, d$Country, FUN = length) >= 10, ]
+  d$yield <- d[[crop]]
+  
+  # all variables together + country and year fixed effects
+  m <- lm(reformulate(c(vars, "factor(Country)", "factor(Year)"), "log(yield)"), data = d)
+  res <- coeftest(m, vcov. = vcovCL, cluster = d$Country)
+  
+  # within R2: what the variables add beyond country and year
+  base <- lm(log(yield) ~ factor(Country) + factor(Year), data = d)
+  out[[crop]] <- data.frame(crop, term = vars,
+                            estimate = round(res[vars, 1], 4), p = round(res[vars, 4], 4),
+                            R2 = round(summary(m)$r.squared, 3),
+                            within_R2 = round(1 - deviance(m) / deviance(base), 3),
+                            rows = nobs(m), countries = length(unique(d$Country)))
+}
+
+twoway <- do.call(rbind, out)
+print(twoway, row.names = FALSE)
+write.csv(twoway, "twoway_results.csv", row.names = FALSE)
